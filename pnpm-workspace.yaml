@@ -1,3 +1,7 @@
+sideEffectsCache: false
+ignoreScripts: false
+minimumReleaseAge: 4320
+
 allowBuilds:
   '@swc/core': true
   core-js: true
@@ -5,4 +9,4 @@ allowBuilds:
   msgpackr-extract: true
   onnxruntime-node: true
   protobufjs: true
-  sharp: true
+  sharp: false
