@@ -201,3 +201,78 @@ it('checks edits made while a reload is in progress', async () => {
     expect(get(folderStatus).A.conflicts[0].file).toBe('file2')
     expect(saveChangesToFiles).not.toHaveBeenCalled()
 })
+
+it('pauses a mixed move and edit, then saves the edit against the new position', async () => {
+    selectedCharID.set(await openFolderBot('A'))
+    const current = DBState.db.characters[0] as character
+    current.tags = ['y', 'edited']
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(saveChangesToFiles).not.toHaveBeenCalled()
+    expect(get(folderStatus).A.conflicts[0].key).toBe('tags')
+    resolveField('A', 'tags', 'web')
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(reorderDefinition).toHaveBeenCalledExactlyOnceWith('A', 'tags', [1, 0], expect.anything())
+    expect(saveChangesToFiles).toHaveBeenCalledExactlyOnceWith('A', ['/tags/1: replace'], expect.anything(), expect.anything())
+})
+
+it('uses the index when a Markdown file changes without moving the maximum mtime', async () => {
+    let version = 'one'
+    const reads: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('/mtime')) return Response.json({
+            mtime, version, files: url.endsWith('since=' + version) ? undefined : { 'content/desc.md': version }
+        })
+        reads.push(url)
+        return new Response('changed')
+    })
+    selectedCharID.set(await openFolderBot('A'))
+    const current = DBState.db.characters[0] as character
+    onParse = vi.fn()
+    version = 'two'
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(current.desc).toBe('changed')
+    expect(reads).toEqual(['/api/save/A/file/content/desc.md'])
+    expect(onParse).not.toHaveBeenCalled()
+    expect(saveChangesToFiles).not.toHaveBeenCalled()
+    reloadFolder('A')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(onParse).toHaveBeenCalledOnce()
+})
+
+it('discards a Markdown read when another revision arrives mid-request', async () => {
+    let version = 'first'
+    vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('/mtime')) return Response.json({ mtime, version, files: { 'content/desc.md': version } })
+        const text = version
+        version = 'latest'
+        return new Response(text)
+    })
+    selectedCharID.set(await openFolderBot('A'))
+    const current = DBState.db.characters[0] as character
+    version = 'intermediate'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(current.desc).toBe('file1')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(current.desc).toBe('latest')
+    expect(saveChangesToFiles).not.toHaveBeenCalled()
+})
+
+it('retains the index and live definition on a failed Markdown read and retries', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let version = 'first'
+    let fail = true
+    vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('/mtime')) return Response.json({ mtime, version, files: { 'content/desc.md': version } })
+        return fail ? new Response('', { status: 503 }) : new Response('retry')
+    })
+    selectedCharID.set(await openFolderBot('A'))
+    const current = DBState.db.characters[0] as character
+    version = 'next'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(current.desc).toBe('file1')
+    expect(get(folderStatus).A.error).toContain('content/desc.md')
+    fail = false
+    await vi.advanceTimersByTimeAsync(500)
+    expect(current.desc).toBe('retry')
+    expect(get(folderStatus).A.error).toBeUndefined()
+})

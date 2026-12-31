@@ -46,3 +46,15 @@ it('keeps empty text distinct from removing its reference', async () => {
     expect(map).toEqual({})
     expect(files.get('desc.md')).toBe('')
 })
+
+it('keeps surviving refs and drops obsolete pointers after inserting and deleting', async () => {
+    let data = { alternateGreetings: [{ $ref: 'a.md' }, { $ref: 'b.md' }] }
+    vi.stubGlobal('fetch', async (_url: string, options: RequestInit) => {
+        if (options.method === 'POST') data = JSON.parse(String(options.body))
+        return Response.json(data)
+    })
+    const map = { '/alternateGreetings/0': 'a.md', '/alternateGreetings/1': 'b.md' }
+    await reorderDefinition('test', 'alternateGreetings', [1, -1], map, { before: 2, values: ['b', 'new'] })
+    expect(data.alternateGreetings).toEqual([{ $ref: 'b.md' }, 'new'])
+    expect(map).toEqual({ '/alternateGreetings/0': 'b.md' })
+})

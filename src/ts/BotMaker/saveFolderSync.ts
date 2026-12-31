@@ -11,6 +11,12 @@ import { registerFolder, unregisterFolder } from './folderRegistry'
 import { isCharacterKey } from './MockCharacterDB.svelte'
 import { reorderDefinition } from './SaveFolderFileManager'
 import { copyField, mergeDefinition, reorderedIndexes, stableIds } from './hotReload'
+import { indexSources, readMarkdownChanges, type FileVersions, type SourceIndex } from './sourceIndex'
+
+interface Revision {
+    version: string
+    files?: FileVersions
+}
 
 interface Session {
     conflicts: Set<string>
@@ -18,8 +24,9 @@ interface Session {
     previous: character
     pending?: character
     sourceMap: SourceMap
-    mtime: number
-    observed?: number
+    index: SourceIndex
+    revision: Revision
+    observed?: string
     busy: boolean
     approved: Map<string, unknown>
     manual?: boolean
@@ -30,10 +37,19 @@ const sessions = new Map<string, Session>()
 const opening = new Map<string, Promise<number>>()
 let timer: ReturnType<typeof setInterval> | undefined
 
-async function modificationTime(folder: string): Promise<number> {
-    const res = await fetch('/api/save/' + encodeURIComponent(folder) + '/mtime', { cache: 'no-store' })
+async function readRevision(folder: string, known?: Revision): Promise<Revision> {
+    const url = '/api/save/' + encodeURIComponent(folder) + '/mtime?files=1&since=' + encodeURIComponent(known?.version ?? '')
+    const res = await fetch(url, { cache: 'no-store' })
     if (!res.ok) throw new Error('Cannot check folder: ' + folder)
-    return (await res.json()).mtime
+    const { version, mtime, files } = await res.json()
+    if (known && known.version === version) return known
+    return { version: version ?? String(mtime), files }
+}
+
+function setSources(session: Session, map: SourceMap) {
+    if (isEqual(map, session.sourceMap)) return
+    session.sourceMap = map
+    session.index = indexSources(map)
 }
 
 async function load(folder: string, reload = false) {
@@ -60,12 +76,12 @@ async function open(folderName: string) {
         close(id)
     }
     const { char, sourceMap } = await load(folderName)
-    const mtime = await modificationTime(folderName)
+    const revision = await readRevision(folderName)
     // A copied project or an older DB snapshot may already own this ID.
     // Keep both intact and assign only the runtime instance a fresh ID.
     if (indexOf(char.chaId) >= 0) char.chaId = uuid()
     const id = char.chaId
-    sessions.set(id, { conflicts: new Set(), approved: new Map(), folderName, mtime, sourceMap, previous: cloneDeep(char), busy: false })
+    sessions.set(id, { conflicts: new Set(), approved: new Map(), folderName, revision, index: indexSources(sourceMap), sourceMap, previous: cloneDeep(char), busy: false })
     registerFolder(id, folderName)
     const index = DBState.db.characters.push(char) - 1
     timer ??= setInterval(poll, 500)
@@ -169,22 +185,25 @@ async function sync(session: Session, current: character, active: boolean, manua
     }
 
     if (!active && isEqual(previous, current)) return
-    const mtime = await modificationTime(folderName)
+    const revision = await readRevision(folderName, session.revision)
     if (!stillCurrent()) return
-    if (manual || session.mtime !== mtime) {
-        if (!manual && session.observed !== mtime) {
-            session.observed = mtime
+    if (manual || session.revision.version !== revision.version) {
+        if (!manual && session.observed !== revision.version) {
+            session.observed = revision.version
             return
         }
-        const { char, sourceMap } = await load(folderName, true)
-        if (await modificationTime(folderName) !== mtime || !stillCurrent()) return
+        const partial = manual ? undefined : await readMarkdownChanges(
+            folderName, previous, session.index, session.revision.files, revision.files
+        )
+        const { char, sourceMap } = partial ? { char: partial, sourceMap: session.sourceMap } : await load(folderName, true)
+        if ((await readRevision(folderName, revision)).version !== revision.version || !stillCurrent()) return
         mergeDefinition(previous, current, char, session.conflicts)
         for (const key of session.conflicts) session.approved.delete(key)
         if (session.conflicts.size) {
             console.warn('[BotMaker] Automatic save paused for conflicting fields', folderName, [...session.conflicts])
         }
-        session.sourceMap = sourceMap
-        session.mtime = mtime
+        setSources(session, sourceMap)
+        session.revision = revision
     }
     session.observed = undefined
     for (const key of session.conflicts) {
@@ -214,19 +233,36 @@ async function sync(session: Session, current: character, active: boolean, manua
         const map = { ...session.sourceMap }
         try {
             const value = Reflect.get(snapshot, key)
-            const order = isCharacterKey('/' + key) && reorderedIndexes(Reflect.get(previous, key), value)
+            const order = isCharacterKey('/' + key) && Array.isArray(value) && reorderedIndexes(
+                Reflect.get(previous, key), value, Object.keys(map).some(path => path.startsWith('/' + key + '/'))
+            )
             if (order) {
-                if (!stableIds(value) && !isEqual(session.approved.get(key), value)) {
+                const base = Reflect.get(previous, key)
+                const shifted = order.some((old, i) => old !== i && i < base.length)
+                if (shifted && !(stableIds(base) && stableIds(value)) && !isEqual(session.approved.get(key), value)) {
                     session.conflicts.add(key)
                     continue
                 }
-                await reorderDefinition(folderName, key, order, map)
+                if (order.includes(-1) || order.length !== base.length) {
+                    await reorderDefinition(folderName, key, order, map, { before: base.length, values: value })
+                } else {
+                    await reorderDefinition(folderName, key, order, map)
+                }
+                // The container has committed. Retry only remaining item edits
+                // if a referenced file write fails after the move.
+                const aligned = order.map((old, i) => old < 0 ? cloneDeep(value[i]) : base[old])
+                Reflect.set(previous, key, aligned)
+                setSources(session, { ...map })
+                const edits = compare({ [key]: aligned }, { [key]: value })
+                    .filter(patch => !patch.path.endsWith('/bookVersion'))
+                    .map(patch => patch.path + ': ' + patch.op)
+                if (edits.length) await saveChangesToFiles(folderName, edits, snapshot, map)
             } else if (changes.length) {
                 await saveChangesToFiles(folderName, changes, snapshot, map)
             }
             session.approved.delete(key)
             copyField(previous, snapshot, key)
-            session.sourceMap = map
+            setSources(session, map)
         } catch (error) {
             errors.push(key + ': ' + String(error))
         }

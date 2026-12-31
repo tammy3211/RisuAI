@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'fs-extra';
 import path from 'path';
 import type { Connect } from 'vite';
@@ -103,6 +104,11 @@ export function createSaveApiHandler(): Connect.NextHandleFunction {
       const mtimeMatch = pathname.match(/^\/api\/save\/([^/]+)\/mtime$/);
       if (mtimeMatch && req.method === 'GET') {
         const folderName = decodeURIComponent(mtimeMatch[1]);
+        if (!folderName || folderName === '.' || folderName === '..' || /[\\/]/.test(folderName)) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: 'Invalid folder' }));
+          return;
+        }
         const folderPath = path.join(SAVE_DIR, folderName);
         
         if (!(await fs.pathExists(folderPath))) {
@@ -111,31 +117,38 @@ export function createSaveApiHandler(): Connect.NextHandleFunction {
           return;
         }
         
-        // 폴더 내 모든 파일의 최신 mtime 찾기
-        async function getLatestMtime(dir: string): Promise<number> {
-          let latestMtime = 0;
-          
-          const items = await fs.readdir(dir, { withFileTypes: true });
-          
-          for (const item of items) {
+        if ((await fs.lstat(folderPath)).isSymbolicLink()) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: 'Invalid folder' }));
+          return;
+        }
+        const query = new URLSearchParams(url.split('?')[1]);
+        const detailed = query.get('files') === '1';
+        const files: Record<string, string> = Object.create(null);
+        let mtime = 0;
+        async function scan(dir: string) {
+          for (const item of await fs.readdir(dir, { withFileTypes: true })) {
             const fullPath = path.join(dir, item.name);
-            const stat = await fs.stat(fullPath);
-            
             if (item.isDirectory()) {
-              const subMtime = await getLatestMtime(fullPath);
-              latestMtime = Math.max(latestMtime, subMtime);
-            } else {
-              latestMtime = Math.max(latestMtime, stat.mtimeMs);
+              await scan(fullPath);
+            } else if (item.isFile()) {
+              const stat = await fs.stat(fullPath);
+              mtime = Math.max(mtime, stat.mtimeMs);
+              if (detailed) {
+                const key = path.relative(folderPath, fullPath).split(path.sep).join('/');
+                files[key] = [stat.mtimeMs, stat.ctimeMs, stat.size].join(':');
+              }
             }
           }
-          
-          return latestMtime;
         }
-        
-        const mtime = await getLatestMtime(folderPath);
-        
+        await scan(folderPath);
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ mtime }));
+        if (detailed) {
+          const version = createHash('sha256').update(JSON.stringify(files, Object.keys(files).sort())).digest('hex');
+          res.end(JSON.stringify({ mtime, version, files: query.get('since') === version ? undefined : files }));
+        } else {
+          res.end(JSON.stringify({ mtime }));
+        }
         return;
       }
 

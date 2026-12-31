@@ -27,18 +27,46 @@ export function copyField(target: character, source: character, key: string) {
     else Reflect.deleteProperty(target, key)
 }
 
-// Match identical items once each so duplicates don't create false moves.
-export function reorderedIndexes(base: unknown, next: unknown): number[] | undefined {
-    if (!Array.isArray(base) || !Array.isArray(next) || base.length !== next.length || base.length < 2) return
+// Each new position maps to one old entry. -1 means a new inline item.
+// Match identities before values so an edit cannot steal a moved item's ref.
+export function reorderedIndexes(base: unknown, next: unknown, referenced = false): number[] | undefined {
+    if (!Array.isArray(base) || !Array.isArray(next)) return
     const unused = new Set(base.keys())
-    const order: number[] = []
-    for (const value of next) {
-        const index = base.findIndex((item, i) => unused.has(i) && isEqual(item, value))
-        if (index < 0) return
-        unused.delete(index)
-        order.push(index)
+    const order = next.map(() => -1)
+    const identified = stableIds(base) && stableIds(next)
+    const match = (equal: (a: any, b: any) => boolean) => {
+        next.forEach((item, index) => {
+            if (order[index] !== -1) return
+            for (const old of unused) {
+                if (!equal(base[old], item)) continue
+                order[index] = old
+                unused.delete(old)
+                break
+            }
+        })
     }
-    if (order.some((index, i) => index !== i)) return order
+    if (identified) {
+        const ids = new Map(base.map((item, index) => [item.id, index]))
+        next.forEach((item, index) => { order[index] = ids.get(item.id) ?? -1 })
+    } else {
+        next.forEach((item, index) => {
+            if (unused.has(index) && isEqual(base[index], item)) {
+                order[index] = index
+                unused.delete(index)
+            }
+        })
+        match(isEqual)
+        match((a, b) => a?.__source?.length && isEqual(a.__source, b?.__source))
+        // A single unmatched pair represents an edit. For ambiguous moves
+        // never write multiple unmatched items through guessed file paths.
+        const missing = order.indexOf(-1)
+        if (unused.size === 1 && missing >= 0 && missing === order.lastIndexOf(-1)) {
+            order[missing] = unused.values().next().value
+        }
+        const moved = order.some((old, i) => old >= 0 && old !== i)
+        if (!moved && base.length === next.length && !(referenced && order.includes(-1))) return
+    }
+    if (base.length !== next.length || order.some((old, i) => old !== i)) return order
 }
 
 export function stableIds(items: unknown[]) {

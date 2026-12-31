@@ -713,14 +713,19 @@ export async function loadAssetFromFolder(
 
 // Move the raw entries, including their $ref objects, instead of writing
 // each resolved value into the file that used to occupy its index.
-export async function reorderDefinition(folder: string, key: string, order: number[], map: Record<string, string>) {
+export async function reorderDefinition(folder: string, key: string, order: number[], map: Record<string, string>, resize?: { before: number, values: unknown[] }) {
   const root = '/' + key;
   const path = map[root] ?? 'character.json';
   const json = await readJson(folder, path);
   const field = map[root] ? json : json?.[key];
+  if (field === undefined && resize?.before === 0 && !map[root] && json) {
+    json[key] = resize.values;
+    await writeJson(folder, path, json);
+    return;
+  }
   const items = Array.isArray(field) ? field : field?.data;
-  if (!Array.isArray(items) || items.length !== order.length) throw new Error(path + ': invalid array ' + key);
-  const sorted = order.map(index => items[index]);
+  if (!Array.isArray(items) || items.length !== (resize?.before ?? order.length)) throw new Error(path + ': invalid array ' + key);
+  const sorted = order.map((index, position) => index < 0 ? resize.values[position] : items[index]);
   items.splice(0, items.length, ...sorted);
   await writeJson(folder, path, json);
   const old = { ...map };
@@ -732,7 +737,8 @@ export async function reorderDefinition(folder: string, key: string, order: numb
     if (!pointer.startsWith(root + '/')) continue;
     const parts = pointer.split('/');
     const index = positions.get(Number(parts[2]));
-    if (index !== undefined) parts[2] = String(index);
+    if (index === undefined) continue;
+    parts[2] = String(index);
     map[parts.join('/')] = file;
   }
 }
