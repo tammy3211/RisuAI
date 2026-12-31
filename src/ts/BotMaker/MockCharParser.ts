@@ -1,9 +1,8 @@
-import type { character, loreBook, customscript } from 'src/ts/storage/database.svelte'
+import type { character } from 'src/ts/storage/database.svelte'
 import { createBlankChar } from 'src/ts/characters'
 import { type MockCharacterDB, mergeSyncToCharacter } from 'src/ts/BotMaker/MockCharacterDB.svelte'
-import { v4 as uuid } from 'uuid';
-import { loadSyncJson, removeNulls, addCacheBuster, resolveRefPath } from './SaveFolderFileManager';
-import { omit, defaults } from 'lodash';
+import { loadSyncJson, addCacheBuster, resolveRefPath } from './SaveFolderFileManager';
+import { omit } from 'lodash';
 import { convertWrapperToArray, validateFileContent, applyFormatUpdateToFolder } from './SaveFolderValidator';
 
 export type SourceMap = Record<string, string>;
@@ -110,7 +109,7 @@ async function recursiveTraverse(
         obj[key] = childData;
       } catch (e) {
         console.error(`[BotJsonParser] Error loading ref ${resolvedUrl}:`, e);
-        throw e;
+        throw new Error(resolvedUrl + ': ' + String(e));
       }
 
     } else {
@@ -121,7 +120,8 @@ async function recursiveTraverse(
   return obj;
 }
 
-export async function parseBotJson(folderName: string, options?: { skipFormatUpdate?: boolean }): Promise<{ character: character, sourceMap: SourceMap, error?: boolean }> {
+export async function parseBotJson(folderName: string, options?: { mode?: 'initial' | 'reload' | 'validate' }): Promise<{ character: character, sourceMap: SourceMap, error?: boolean, message?: string }> {
+  const initial = (options?.mode ?? 'initial') === 'initial';
   let botJson: character = createBlankChar();
   const rootUrl = `/api/save/${folderName}/file/`;
   const baseEntryUrl = `/api/save/${folderName}/character.json`;
@@ -134,8 +134,7 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
   try {
     const response = await fetch(entryUrl);
     if (!response.ok) {
-      console.warn(`[BotJsonParser] Failed to load ${folderName}: HTTP ${response.status}`);
-      return { character: botJson, sourceMap: {}, error: true };
+      throw new Error(entryUrl + ': HTTP ' + response.status);
     }
 
     const text = await response.text();
@@ -143,11 +142,14 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
     try {
       rawJson = JSON.parse(text);
     } catch (e) {
-      console.error('[parseBotJson] Failed to parse JSON:', e);
-      return { character: botJson, sourceMap: {}, error: true };
+      throw new Error(entryUrl + ': ' + String(e));
     }
 
     const sourceMap: SourceMap = {};
+
+    if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
+      throw new Error(entryUrl + ': expected an object');
+    }
 
     // Generate SourceMap
     const jsonData: MockCharacterDB = await recursiveTraverse(
@@ -167,25 +169,16 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
     // Custom Script 처리
     botJson.customscript = convertWrapperToArray(jsonData.customscript, 'regex');
 
-    // Trigger Script 처리
-    if (jsonData.triggerscript && Array.isArray(jsonData.triggerscript)) {
-      botJson.triggerscript = jsonData.triggerscript;
-    }
-
     // 나머지 필드 병합 (globalLore, customscript, triggerscript 제외)
     // jsonData의 값으로 botJson을 덮어씀 (defaults는 기존값 유지이므로 assign 사용)
     Object.assign(botJson, omit(jsonData, ['globalLore', 'customscript', 'triggerscript']));
 
-    // Read the persisted ID after validation creates or repairs sync.json.
-    if (!await validateFileContent(folderName, jsonData, sourceMap)) {
-      throw new Error("Invalid folder metadata: " + folderName);
-    }
-    const parsedJson = await loadSyncJson(folderName);
-    if (!parsedJson?.chaId) throw new Error("Missing folder ID: " + folderName);
-    mergeSyncToCharacter(botJson, parsedJson);
-
-    // characterFormatUpdate 적용 및 파일 저장 (최초 로드 시에만)
-    if (!options?.skipFormatUpdate) {
+    await validateFileContent(folderName, jsonData, sourceMap, initial);
+    botJson.triggerscript = jsonData.triggerscript;
+    if (initial) {
+      const parsedJson = await loadSyncJson(folderName);
+      if (!parsedJson?.chaId) throw new Error("Missing folder ID: " + folderName);
+      mergeSyncToCharacter(botJson, parsedJson);
       await applyFormatUpdateToFolder(folderName, botJson, sourceMap);
     }
 
@@ -193,7 +186,7 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
 
   } catch (error) {
     console.error('[parseBotJson] Error:', error);
-    return { character: botJson, sourceMap: {}, error: true };
+    return { character: botJson, sourceMap: {}, error: true, message: String(error) };
   }
 }
 

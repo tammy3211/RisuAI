@@ -172,7 +172,7 @@ export async function saveChangesToFiles(
   if (sourceChanges.length > 0) {
 
     // globalLore 배열 아이템 체크
-    if (currentData.globalLore && Array.isArray(currentData.globalLore)) {
+    if (sourceChanges.some(path => path.startsWith('/globalLore/')) && Array.isArray(currentData.globalLore)) {
       for (let i = 0; i < currentData.globalLore.length; i++) {
         const item = currentData.globalLore[i];
         // __source 배열이 있거나 비어있는 모든 항목 처리 (빈 배열도 포함)
@@ -183,7 +183,7 @@ export async function saveChangesToFiles(
     }
 
     // customscript 배열 아이템 체크
-    if (currentData.customscript && Array.isArray(currentData.customscript)) {
+    if (sourceChanges.some(path => path.startsWith('/customscript/')) && Array.isArray(currentData.customscript)) {
       for (let i = 0; i < currentData.customscript.length; i++) {
         const item = currentData.customscript[i];
         // __source 배열이 있거나 비어있는 모든 항목 처리 (빈 배열도 포함)

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import FolderSyncPanel from './FolderSyncPanel.svelte'
     import { folderFor } from "src/ts/BotMaker/folderRegistry"
     import { language } from "../../lang";
     import { tokenizeAccurate } from "../../ts/tokenizer";
@@ -291,6 +292,10 @@
     </div>
 {/if}
 
+
+{#if folderFor(DBState.db.characters[$selectedCharID])}
+    <FolderSyncPanel />
+{/if}
 
 {#if $CharConfigSubMenu === 0}
     {#if DBState.db.characters[$selectedCharID].type !== 'group' && licensed !== 'private'}

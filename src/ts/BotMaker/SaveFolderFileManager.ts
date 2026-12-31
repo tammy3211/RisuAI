@@ -140,16 +140,10 @@ export async function readBinary(folderName: string, filePath: string): Promise<
 export async function readFile(folderName: string, filePath: string): Promise<string | null> {
   const url = `/api/save/${folderName}/file/${filePath}`;
 
-  try {
-    const res = await fetch(url);
-    if (!res.ok) {
-      return null;
-    }
-    return await res.text();
-  } catch (error) {
-    console.error(`[FileManager] Error reading ${filePath}:`, error);
-    return null;
-  }
+  const res = await fetch(url, { cache: 'no-store' });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Failed to read ' + filePath + ': ' + res.status);
+  return res.text();
 }
 
 /**
@@ -175,13 +169,12 @@ export async function writeFile(folderName: string, filePath: string, content: s
  */
 async function readJson(folderName: string, filePath: string): Promise<any | null> {
   const content = await readFile(folderName, filePath);
-  if (!content) return null;
+  if (content === null) return null;
 
   try {
     return JSON.parse(content);
   } catch (error) {
-    console.error(`[FileManager] Error parsing JSON ${filePath}:`, error);
-    return null;
+    throw new Error(filePath + ': ' + String(error));
   }
 }
 
@@ -236,6 +229,10 @@ export function getValueByPath(obj: any, path: string): any {
  * @param value value to set
  */
 export function setValueByPath(obj: any, path: string, value: any): void {
+  if (value === undefined) {
+    if (pointer.has(obj, path)) pointer.remove(obj, path);
+    return;
+  }
   pointer.set(obj, path, value);
 }
 
@@ -281,6 +278,11 @@ export async function saveCharacterData(
   sourceMap: Record<string, string>
 ): Promise<void> {
   // 1. Check path in sourceMap
+  if (value === undefined) {
+    for (const path of Object.keys(sourceMap)) {
+      if (path === jsonPointer || path.startsWith(jsonPointer + '/')) delete sourceMap[path];
+    }
+  }
   if (sourceMap[jsonPointer]) {
     const filePath = sourceMap[jsonPointer];
     await saveToFile(folderName, filePath, value);
@@ -300,11 +302,10 @@ export async function saveCharacterData(
         const relativePath = jsonPointer.substring(parentPointer.length);
 
         const externalData = await readJson(folderName, filePath);
-        if (externalData) {
-          setValueByPath(externalData, relativePath, value);
-          await writeJson(folderName, filePath, externalData);
-          return;
-        }
+        if (!externalData) throw new Error('Cannot load ' + filePath);
+        setValueByPath(externalData, relativePath, value);
+        await writeJson(folderName, filePath, externalData);
+        return;
       }
     }
   }
@@ -338,8 +339,7 @@ export async function saveCharacterJson(folderName: string, fieldPath: string, v
   // Load original character.json
   const originalJson = await readJson(folderName, 'character.json');
   if (!originalJson) {
-    console.error(`[FileManager] Failed to load character.json`);
-    return;
+    throw new Error(`[FileManager] Failed to load character.json`);
   }
   
   setValueByPath(originalJson, fieldPath, value);
@@ -380,8 +380,7 @@ export async function saveRefToContainer(
   // 2. load container file
   const containerData = await readJson(folderName, containerFile);
   if (!containerData) {
-    console.error(`[saveRefToContainer] Failed to load container: ${containerFile}`);
-    return;
+    throw new Error(`[saveRefToContainer] Failed to load container: ${containerFile}`);
   }
 
   // 3. Calculate base relative path
@@ -563,6 +562,11 @@ async function writeDataWithWrapper(
   const { jsonPointerPrefix, wrapperType, ensureWrapper } = config;
 
   // 1. find file through SourceMap or parent path
+  if (value === undefined) {
+    for (const path of Object.keys(sourceMap)) {
+      if (path === jsonPointer || path.startsWith(jsonPointer + '/')) delete sourceMap[path];
+    }
+  }
   let parentPointer = jsonPointer;
   let filePath = sourceMap[parentPointer];
 
@@ -593,8 +597,7 @@ async function writeDataWithWrapper(
   // 3. read file
   const externalData = await readJson(folderName, filePath);
   if (!externalData) {
-    console.error(`[FileManager] Failed to read ${filePath}`);
-    return;
+    throw new Error(`[FileManager] Failed to read ${filePath}`);
   }
 
   // 4. calculate relative path
@@ -706,4 +709,30 @@ export async function loadAssetFromFolder(
   assetPath: string
 ): Promise<Uint8Array | null> {
   return await readBinary(folderName, assetPath);
+}
+
+// Move the raw entries, including their $ref objects, instead of writing
+// each resolved value into the file that used to occupy its index.
+export async function reorderDefinition(folder: string, key: string, order: number[], map: Record<string, string>) {
+  const root = '/' + key;
+  const path = map[root] ?? 'character.json';
+  const json = await readJson(folder, path);
+  const field = map[root] ? json : json?.[key];
+  const items = Array.isArray(field) ? field : field?.data;
+  if (!Array.isArray(items) || items.length !== order.length) throw new Error(path + ': invalid array ' + key);
+  const sorted = order.map(index => items[index]);
+  items.splice(0, items.length, ...sorted);
+  await writeJson(folder, path, json);
+  const old = { ...map };
+  const positions = new Map(order.map((index, position) => [index, position]));
+  for (const pointer of Object.keys(old)) {
+    if (pointer.startsWith(root + '/')) delete map[pointer];
+  }
+  for (const [pointer, file] of Object.entries(old)) {
+    if (!pointer.startsWith(root + '/')) continue;
+    const parts = pointer.split('/');
+    const index = positions.get(Number(parts[2]));
+    if (index !== undefined) parts[2] = String(index);
+    map[parts.join('/')] = file;
+  }
 }

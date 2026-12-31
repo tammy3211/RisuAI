@@ -96,7 +96,7 @@ export const RUNTIME_ONLY_KEYS = [
 /**
  * allowed character keys
  */
-const CHARACTER_KEYS = [
+export const CHARACTER_KEYS = [
   'name',
   'firstMessage',
   'desc',
@@ -152,7 +152,7 @@ const CHARACTER_KEYS = [
   // Extra
   'extentions',
   'additionalData'
-]
+] satisfies (keyof MockCharacterDB)[]
 
 export function createMockCharacter(): MockCharacterDB {
   return {
@@ -335,7 +335,7 @@ export function createSettingsYaml(detectedVersion: string): string {
 
 export function isCharacterKey(Path: string): boolean {
   const rootKey = Path.split('/')[1];
-  return CHARACTER_KEYS.includes(rootKey);
+  return CHARACTER_KEYS.some(key => key === rootKey);
 }
 
 // Trigger Header Templates

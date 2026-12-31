@@ -145,17 +145,6 @@ async function collectLuaModules(
 }
 
 /**
- * Calculate SHA-256 hash of a string (browser-compatible)
- */
-async function hashString(text: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(text);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-/**
  * 범용 객체 병합: target에 없는 source의 필드를 추가
  * @returns 추가된 키 목록
 */
@@ -288,14 +277,13 @@ async function ensureSyncJson(folderName: string): Promise<{ content: any; creat
  * @returns 파싱된 설정 객체
  */
 export function parseSettingsYaml(yamlContent: string): settingsYaml{
-  try {
-    const doc = parseDocument(yamlContent);
-    const parsed = doc.toJSON() as settingsYaml;
-    return parsed;
-  } catch (e) {
-    console.error('[parseSettingsYaml] Failed to parse YAML:', e);
-    return {triggerversion: 'v2'};
+  const doc = parseDocument(yamlContent);
+  if (doc.errors.length) throw new Error('.metadata/settings.yaml: ' + doc.errors[0].message);
+  const parsed = doc.toJSON();
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('.metadata/settings.yaml: expected a mapping');
   }
+  return parsed as settingsYaml;
 }
 
 /**
@@ -367,10 +355,7 @@ export async function updateSettingsYamlPaths(
     const doc = parseDocument(settingsYamlContent);
     const settings = doc.toJS() as any;
 
-    // __path 섹션이 없으면 생성
-    if (!settings.__path) {
-      settings.__path = {};
-    }
+    if (settings.__path === originalPath) return;
 
     // 경로 매핑 추가
     settings.__path = originalPath;
@@ -389,100 +374,66 @@ export async function updateSettingsYamlPaths(
   }
 }
 
-/**
- * 파일 유효성 검사
-*/
-export async function validateFileContent(folderName: string, jsonData: MockCharacterDB, sourceMap: SourceMap): Promise<boolean> {
-  const json = jsonData;
-  
-  // 파일검사: 누락된 필드 보완
-  const mock = createMockCharacter();
-  const missingKeys = ensureMissingFields(json, mock);
-  
-  // 누락된 키를 character.json에 즉시 저장
-  if (missingKeys.length > 0) {
-    for (const key of missingKeys) {
-      // console.log(`[validateFileContent] Missing key added: ${key}`);
-      try {
-        await saveCharacterJson(folderName, `/${key}`, mock[key]);
-        // console.log(`[validateFileContent] Saved missing key ${key} to character.json`);
-      } catch (e) {
-        console.error(`[validateFileContent] Failed to save missing key ${key}`, e);
-      }
-    }
+async function initializeFolder(folderName: string, json: MockCharacterDB) {
+  const defaults = createMockCharacter();
+  for (const key of ensureMissingFields(json, defaults)) {
+    await saveCharacterJson(folderName, '/' + key, defaults[key]);
   }
-
-  // globalLore와 customscript를 Wrapper 형태로 변환 (순수 배열이면 Wrapper로 감싸기)
-  // 단, character.json에는 저장하지 않음 (외부 파일 참조를 유지하기 위해)
-  if (Array.isArray(json.globalLore)) {
-    // console.log(`[validateFileContent] globalLore is array (already loaded from external file), converting to wrapper in memory only`);
-    const { ensureLoreBookWrapper } = await import('./MockCharacterDB.svelte');
-    const wrapper = ensureLoreBookWrapper(json.globalLore);
-    json.globalLore = wrapper;
-    // character.json에는 저장하지 않음 - $ref 유지
-  }
-
-  if (Array.isArray(json.customscript)) {
-    // console.log(`[validateFileContent] customscript is array (already loaded from external file), converting to wrapper in memory only`);
-    const { ensureCustomScriptWrapper } = await import('./MockCharacterDB.svelte');
-    const wrapper = ensureCustomScriptWrapper(json.customscript);
-    json.customscript = wrapper;
-    // character.json에는 저장하지 않음 - $ref 유지
-  }
-
-  // .metadata 에 sync.json과 settings.yaml 검사
-  try {
-    await ensureSyncJson(folderName);
-  } catch (e) {
-    console.error('[validateFileContent] Failed to ensure sync.json', e);
-    return false;
-  }
-
-  let triggerVersion: 'v1' | 'v2' | 'lua';
-  let useluabundle: boolean;
-
-  try {
-    const settings = await ensureSettingsYaml(folderName, json.triggerscript);
-    triggerVersion = settings.triggerVersion;
-    useluabundle = settings.useluabundle;
-  } catch (e) {
-    console.error('[validateFileContent] Failed to ensure settings.yaml', e);
-    return false;
-  }
-
-  // triggerscript를 settings.yaml의 triggerversion에 맞게 보정
-  if (!json.triggerscript) json.triggerscript = [];
-
-  const { modified: triggerModified, triggerscript: normalizedTriggerScript } = normalizeTriggerScript(json.triggerscript, triggerVersion);
-
-  // luabundle 사용
-  if (useluabundle && triggerVersion === 'lua') {
-    await processLuaBundle(folderName, normalizedTriggerScript, sourceMap);
-  }
-
-  if (triggerModified) {
-    // console.log(`[validateFileContent] triggerscript normalized, saving...`);
-    json.triggerscript = normalizedTriggerScript;
-
-    try {
-      // SourceMap을 활용하여 적절한 위치(외부 파일 또는 character.json)에 저장
-      await saveCharacterData(folderName, '/triggerscript', json.triggerscript, sourceMap);
-    } catch (e) {
-      console.error("Failed to save modified triggerscript", e);
-    }
-  }
-
-  return true;
+  await ensureSyncJson(folderName);
+  return ensureSettingsYaml(folderName, json.triggerscript);
 }
 
-/**
- * Lua 번들링 처리 함수
- */
-export async function processLuaBundle(
+async function readTriggerSettings(folderName: string, triggers: triggerscript[]) {
+  const yaml = await loadSettingsYaml(folderName);
+  const settings = yaml ? parseSettingsYaml(yaml) : undefined;
+  return {
+    triggerVersion: settings?.triggerversion ?? detectTriggerVersion(triggers),
+    useluabundle: settings?.useluabundle ?? false
+  };
+}
+
+export async function validateFileContent(folderName: string, json: MockCharacterDB, sourceMap: SourceMap, initial = false) {
+  if (json.triggerscript != null && !Array.isArray(json.triggerscript)) {
+    throw new Error((sourceMap['/triggerscript'] ?? 'character.json') + ': expected triggerscript array');
+  }
+  const { triggerVersion, useluabundle } = initial
+    ? await initializeFolder(folderName, json)
+    : await readTriggerSettings(folderName, json.triggerscript ?? []);
+  const { modified, triggerscript } = normalizeTriggerScript(json.triggerscript ?? [], triggerVersion);
+  json.triggerscript = triggerscript;
+  if (useluabundle && triggerVersion === 'lua') {
+    const bundle = await computeLuaBundle(folderName, triggerscript, sourceMap, initial);
+    if (bundle) {
+      const effect = triggerscript[bundle.index].effect[0];
+      if (effect.type === 'triggerlua') effect.code = bundle.code;
+      if (initial) await persistLuaBundle(folderName, triggerscript, sourceMap, bundle.index, bundle.original);
+      return;
+    }
+  }
+  if (initial && modified) await saveCharacterData(folderName, '/triggerscript', triggerscript, sourceMap);
+}
+
+async function persistLuaBundle(folderName: string, triggers: any[], sourceMap: SourceMap, index: number, original: string) {
+  const path = '.metadata/build/main.lua';
+  const code = triggers[index].effect[0].code;
+  const previous = await readFile(folderName, path);
+  if (previous !== code) await saveToFile(folderName, path, code);
+  if (original) await updateSettingsYamlPaths(folderName, path, original);
+  const pointer = '/triggerscript/' + index + '/effect/0/code';
+  if (sourceMap[pointer] !== path) {
+    const stored = cloneDeep(triggers);
+    stored[index].effect[0].code = createRef(path);
+    await saveCharacterData(folderName, '/triggerscript', stored, sourceMap);
+    sourceMap[pointer] = path;
+  }
+}
+
+async function computeLuaBundle(
   folderName: string,
   normalizedTriggerScript: any[],
-  sourceMap: SourceMap
-): Promise<void> {
+  sourceMap: SourceMap,
+  enableCache: boolean
+) {
   try {
     console.log('[processLuaBundle] Processing Lua bundle...');
     const bundler = new LuaBundler();
@@ -562,8 +513,7 @@ export async function processLuaBundle(
                 mainCode = await response.text();
                 // console.log(`[processLuaBundle] Loaded original file: ${originalPath}`);
               } else {
-                console.warn('[processLuaBundle] Failed to load original file, skipping rebundle');
-                return;
+                throw new Error(originalPath + ': HTTP ' + response.status);
               }
             } else {
               console.warn('[processLuaBundle] Original path not found in __path, skipping rebundle');
@@ -571,8 +521,7 @@ export async function processLuaBundle(
             }
           }
         } catch (error) {
-          console.error('[processLuaBundle] Failed to load original path from settings.yaml:', error);
-          return;
+          throw new Error('.metadata/settings.yaml: ' + String(error));
         }
       }
 
@@ -643,47 +592,14 @@ export async function processLuaBundle(
       const bundleResult = await bundler.bundle({
         code: mainCode,
         customModules: customModules,
-        enableCache: true,
+        enableCache,
         excludeModules: excludeModules
       });
 
-      // console.log(`[processLuaBundle] Bundled with modules: ${bundleResult.modules.join(', ')}`);
-      // console.log(`[processLuaBundle] From cache: ${bundleResult.fromCache}`);
-
-      // .metadata/build 폴더에 번들 결과 저장
-      const bundledPath = '.metadata/build/main.lua';
-      const oldValue = await readFile(folderName, bundledPath);
-      const oldhash = oldValue ? await hashString(oldValue) : '';
-      const newhash = await hashString(bundleResult.bundled);
-
-      if (oldhash === newhash) {
-        console.log('[processLuaBundle] Bundled file unchanged, skipping save');
-        return;
-      }
-
-      await saveToFile(folderName, bundledPath, bundleResult.bundled);
-      console.log(`[processLuaBundle] Bundle saved to ${bundledPath}`);
-
-      // 원본 경로를 settings.yaml에 저장 (actualSourcePath 사용)
-      if (actualSourcePath) {
-        await updateSettingsYamlPaths(folderName, bundledPath, actualSourcePath);
-      }
-
-      // character.json에서 triggerlua 코드를 $ref로 교체
-      const trigger = normalizedTriggerScript[0];
-      if(trigger.effect[0].type === 'triggerlua') {
-        trigger.effect[0].code = createRef(bundledPath);
-      }
-      else {
-        console.warn('[processLuaBundle] Unexpected: first trigger effect is not triggerlua');
-      }
-
-      // 수정된 triggerscript 저장
-      await saveCharacterData(folderName, '/triggerscript', normalizedTriggerScript, sourceMap);
+      return { index: mainLuaFile.triggerIndex, code: bundleResult.bundled, original: actualSourcePath };
     }
   } catch (error) {
-    console.error('[processLuaBundle] Lua bundle error:', error);
-    // 번들링 실패 시 원본 유지
+    throw new Error('Lua bundle (' + folderName + '): ' + String(error));
   }
 }
 
