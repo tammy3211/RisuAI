@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker character",
+  "type": "object",
+  "properties": {
+    "name": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "desc": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "firstMessage": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "nickname": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "scenario": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "personality": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "creatorNotes": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "systemPrompt": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "postHistoryInstructions": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "replaceGlobalNote": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "exampleMessage": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "backgroundHTML": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "additionalText": {
+      "$ref": "common.schema.json#/$defs/text"
+    },
+    "tags": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    },
+    "alternateGreetings": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/text"
+          }
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    },
+    "globalLore": {
+      "anyOf": [
+        {
+          "$ref": "lorebook.schema.json"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    },
+    "customscript": {
+      "anyOf": [
+        {
+          "$ref": "customscript.schema.json"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    },
+    "triggerscript": {
+      "anyOf": [
+        {
+          "$ref": "triggerscript.schema.json"
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

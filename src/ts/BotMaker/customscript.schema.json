@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker customscript",
+  "anyOf": [
+    {
+      "type": "array",
+      "items": {
+        "$ref": "customscript.schema.json#/$defs/entry"
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "regex"
+        },
+        "ver": {
+          "type": "number"
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "customscript.schema.json#/$defs/entry"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ]
+    }
+  ],
+  "$defs": {
+    "entry": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "in": {
+              "$ref": "common.schema.json#/$defs/text"
+            },
+            "out": {
+              "$ref": "common.schema.json#/$defs/text"
+            },
+            "type": {
+              "type": "string"
+            },
+            "flag": {
+              "type": "string"
+            },
+            "ableFlag": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "in",
+            "out",
+            "type"
+          ]
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    }
+  }
+}

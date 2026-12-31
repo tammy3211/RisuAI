@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker triggerscript",
+  "type": "array",
+  "items": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "effect": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "$ref": "common.schema.json#/$defs/text"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "$ref": "common.schema.json#/$defs/file"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "effect"
+        ]
+      },
+      {
+        "$ref": "common.schema.json#/$defs/file"
+      }
+    ]
+  }
+}

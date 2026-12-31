@@ -1,3 +1,4 @@
+import { parseFolderSettings } from './folderSettings.mjs';
 import { cloneDeep } from 'lodash';
 import { parseDocument, stringify } from 'yaml';
 import type { character, triggerscript } from '../storage/database.svelte';
@@ -276,14 +277,8 @@ async function ensureSyncJson(folderName: string): Promise<{ content: any; creat
  * @param yamlContent YAML 문자열 내용
  * @returns 파싱된 설정 객체
  */
-export function parseSettingsYaml(yamlContent: string): settingsYaml{
-  const doc = parseDocument(yamlContent);
-  if (doc.errors.length) throw new Error('.metadata/settings.yaml: ' + doc.errors[0].message);
-  const parsed = doc.toJSON();
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('.metadata/settings.yaml: expected a mapping');
-  }
-  return parsed as settingsYaml;
+export function parseSettingsYaml(yamlContent: string): settingsYaml {
+  return parseFolderSettings(yamlContent);
 }
 
 /**

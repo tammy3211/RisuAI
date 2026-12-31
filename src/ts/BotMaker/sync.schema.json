@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker session metadata",
+  "type": "object",
+  "properties": {
+    "chaId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "const": "character"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "replaceGlobalNote": {
+      "type": "string"
+    },
+    "firstMsgIndex": {
+      "type": "integer"
+    },
+    "creator": {
+      "type": "string"
+    },
+    "characterVersion": {
+      "type": "string"
+    },
+    "chats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "fmIndex": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "localLore": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "chatFolders": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "chatPage": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "chaId"
+  ]
+}

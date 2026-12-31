@@ -36,7 +36,8 @@ async function recursiveTraverse(
   currentFileUrl: string,
   sourceMap: SourceMap,
   rootUrl: string,
-  folderName: string
+  folderName: string,
+  ancestors = new Set([currentFileUrl])
 ): Promise<any> {
   if (typeof obj !== 'object' || obj === null) return obj;
 
@@ -52,6 +53,9 @@ async function recursiveTraverse(
 
       // URL 해결: 절대/상대 경로 모두 처리 (검색 기능 포함)
       const resolvedUrl = await resolveRefPath(refPath, currentFileUrl, rootUrl, folderName);
+
+      if (ancestors.has(resolvedUrl)) throw new Error('Circular reference: ' + resolvedUrl);
+      const nested = new Set(ancestors).add(resolvedUrl);
 
       // SourceMap에 기록할 상대 경로 계산
       // rootUrl: /api/save/{Bot}/
@@ -90,10 +94,10 @@ async function recursiveTraverse(
           if (key === 'globalLore' || key === 'customscript') {
             const wrapperType = key === 'globalLore' ? 'risu' : 'regex';
             const converted = convertWrapperToArray(childData, wrapperType);
-            childData = await recursiveTraverse(converted, nextPointer, resolvedUrl, sourceMap, rootUrl, folderName);
+            childData = await recursiveTraverse(converted, nextPointer, resolvedUrl, sourceMap, rootUrl, folderName, nested);
           } else {
             // 일반 JSON은 그냥 재귀 탐색
-            childData = await recursiveTraverse(childData, nextPointer, resolvedUrl, sourceMap, rootUrl, folderName);
+            childData = await recursiveTraverse(childData, nextPointer, resolvedUrl, sourceMap, rootUrl, folderName, nested);
           }
 
           // 부모가 배열인 경우, 로드된 childData에 __source 추가
@@ -114,7 +118,7 @@ async function recursiveTraverse(
 
     } else {
       // 일반 객체/배열은 현재 파일 컨텍스트 유지하며 재귀 탐색
-      obj[key] = await recursiveTraverse(val, nextPointer, currentFileUrl, sourceMap, rootUrl, folderName);
+      obj[key] = await recursiveTraverse(val, nextPointer, currentFileUrl, sourceMap, rootUrl, folderName, ancestors);
     }
   }
   return obj;
@@ -160,6 +164,11 @@ export async function parseBotJson(folderName: string, options?: { mode?: 'initi
       rootUrl,
       folderName
     );
+
+    if (options?.mode === 'validate') {
+      const { characterSchema, validateDocument } = await import('./validateDocument.mjs');
+      await validateDocument(jsonData, 'character.json', characterSchema);
+    }
 
     // 데이터 변환 및 병합
 

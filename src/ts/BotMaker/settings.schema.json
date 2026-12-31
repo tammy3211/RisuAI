@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker trigger settings",
+  "type": "object",
+  "properties": {
+    "triggerversion": {
+      "type": "string",
+      "enum": [
+        "v1",
+        "v2",
+        "lua"
+      ]
+    },
+    "useluabundle": {
+      "type": "boolean"
+    },
+    "excludeModules": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "__path": {
+      "type": "string"
+    }
+  }
+}

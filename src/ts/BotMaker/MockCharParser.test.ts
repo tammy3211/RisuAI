@@ -47,7 +47,8 @@ it.each(['character.json', 'missing.md'])('reports the failing path for %s', asy
 it.each(['reload', 'validate'] as const)('computes Lua bundles without persisting during %s', async mode => {
     const request = vi.fn(async (url: string, _options?: RequestInit) => {
         if (url.includes('character.json')) return Response.json({
-            triggerscript: [{ effect: [{ type: 'triggerlua', code: { $ref: 'scripts/main.lua' } }] }]
+            name: 'test',
+            triggerscript: [{ type: 'start', effect: [{ type: 'triggerlua', code: { $ref: 'scripts/main.lua' } }] }]
         })
         if (url.includes('settings.yaml')) return new Response('triggerversion: lua\nuseluabundle: true')
         if (url.includes('main.lua')) return new Response('return 42')
@@ -57,4 +58,20 @@ it.each(['reload', 'validate'] as const)('computes Lua bundles without persistin
     const result = await parseBotJson('test', { mode })
     expect(result.character.triggerscript[0].effect[0]).toMatchObject({ code: 'bundle return 42' })
     expect(request.mock.calls.every(([, options]) => (options?.method ?? 'GET') === 'GET')).toBe(true)
+})
+
+it('checks the resolved document against the same field rules as the CLI', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', async () => Response.json({ name: 'test', tags: [false] }))
+    const result = await parseBotJson('test', { mode: 'validate' })
+    expect(result.message).toContain('character.json#/tags/0')
+})
+
+it('stops circular references before another fetch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const request = vi.fn(async () => Response.json({ name: 'test', desc: { $ref: 'character.json' } }))
+    vi.stubGlobal('fetch', request)
+    const result = await parseBotJson('test', { mode: 'reload' })
+    expect(result.message).toContain('Circular reference')
+    expect(request).toHaveBeenCalledTimes(2)
 })

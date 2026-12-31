@@ -52,6 +52,25 @@ pnpm dev
 3. 새 폴더를 만든 뒤 페이지를 새로고침하면 **Save Folder** 목록에 나타납니다. 캐릭터를 열어 첫 대화를 시험해 보세요. 처음 열 때 누락된 실행 정보가 생성됩니다.
 4. 에이전트에게는 프로젝트 경로와 원하는 동작을 함께 전달하세요. 예를 들어 “`save/Evelyn/`에 잠긴 서고 설정을 추가해 줘. `lorebook.json`에 활성화 조건을 넣고 본문은 `content/lorebook/library.md`에 작성한 뒤 참조를 확인해 줘.”라고 요청할 수 있습니다. 채팅에서 키워드가 작동하는지 확인하세요.
 
+### 브라우저 없이 캐릭터 폴더 검사하기
+
+저장소 루트에서 `pnpm bot:validate save/Evelyn`을 실행하세요. 기본 템플릿으로 시험하려면 `pnpm bot:validate public/defaultbot`을 실행합니다. 개발 서버를 켤 필요가 없고 검사 중 파일을 변경하지 않습니다.
+
+`character.json`에서 시작해 연결된 `$ref`를 따라가며, `.metadata/settings.yaml`이 있으면 함께 검사합니다. 일반 경로는 캐릭터 폴더가 기준입니다. `./`와 `../`로 시작하는 경로는 참조를 적은 파일의 디렉터리가 기준이며 캐릭터 폴더 안에 있어야 합니다.
+
+예를 들어 `scripts/customscript.json#/data/0/out: missing required field`는 첫 번째 정규식 규칙에 `out` 값이 빠졌다는 뜻입니다. 종료 코드는 성공 시 `0`, 검증 또는 읽기 실패 시 `1`, 잘못된 명령 사용 시 `2`입니다. [스키마](../../src/ts/BotMaker/character.schema.json)는 주요 캐릭터 필드, 로어북, 정규식 규칙, 트리거 구조를 다룹니다. Lua 실행과 실제 채팅 동작은 별도로 확인하세요.
+
+편집기에서 아래 파일에 해당 스키마를 연결할 수 있습니다. 스키마 간 상대 경로가 유지되도록 `common.schema.json`을 포함해 같은 디렉터리에 두세요. 메타데이터 파일은 있을 때만 검사하며 채팅 내용의 `$ref`는 파일 경로로 해석하지 않습니다.
+
+| 캐릭터 폴더 내 경로 | 스키마 |
+| --- | --- |
+| `character.json` | [character.schema.json](../../src/ts/BotMaker/character.schema.json) |
+| `lorebook.json` | [lorebook.schema.json](../../src/ts/BotMaker/lorebook.schema.json) |
+| `scripts/customscript.json` | [customscript.schema.json](../../src/ts/BotMaker/customscript.schema.json) |
+| `scripts/triggerscript.json` | [triggerscript.schema.json](../../src/ts/BotMaker/triggerscript.schema.json) |
+| `.metadata/settings.yaml` | [settings.schema.json](../../src/ts/BotMaker/settings.schema.json) |
+| `.metadata/sync.json` | [sync.schema.json](../../src/ts/BotMaker/sync.schema.json) |
+
 ### 프로젝트 구조
 
 ```text

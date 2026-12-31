@@ -52,6 +52,25 @@ Open [localhost:5174](http://localhost:5174). Character editing requires no Taur
 3. Refresh the page after creating a folder so it appears under **Save Folder**. Open the character there and try the first conversation. The app creates missing runtime metadata on load.
 4. To work with an AI agent, give it the project path and the behavior to change. For example, ask it to add a rule about a locked library to `lorebook.json`, put the text in `content/lorebook/library.md` and verify the reference. Test the keyword in chat.
 
+### Check a character folder offline
+
+From the repository root, run `pnpm bot:validate save/Evelyn`. To try the bundled template, run `pnpm bot:validate public/defaultbot`. Both commands work without a development server and leave files unchanged.
+
+The validator starts at `character.json`, follows reachable `$ref` paths and checks optional `.metadata/settings.yaml`. Bare paths start at the character folder. Paths beginning with `./` or `../` start at the referring file's directory and must stay inside the character folder.
+
+For example, `scripts/customscript.json#/data/0/out: missing required field` means the first regex rule needs an `out` value. Exit codes are `0` for success, `1` for a validation or read error and `2` for incorrect usage. The [schema](src/ts/BotMaker/character.schema.json) covers common fields, lorebooks, regex rules and trigger structure. The CLI does not execute Lua or test chat behavior.
+
+Associate each file with its schema in your editor. Keep the schemas together with `common.schema.json` so relative links resolve. The CLI checks metadata only when present and treats `$ref` inside chat data as ordinary data.
+
+| Character folder path | Schema |
+| --- | --- |
+| `character.json` | [character.schema.json](src/ts/BotMaker/character.schema.json) |
+| `lorebook.json` | [lorebook.schema.json](src/ts/BotMaker/lorebook.schema.json) |
+| `scripts/customscript.json` | [customscript.schema.json](src/ts/BotMaker/customscript.schema.json) |
+| `scripts/triggerscript.json` | [triggerscript.schema.json](src/ts/BotMaker/triggerscript.schema.json) |
+| `.metadata/settings.yaml` | [settings.schema.json](src/ts/BotMaker/settings.schema.json) |
+| `.metadata/sync.json` | [sync.schema.json](src/ts/BotMaker/sync.schema.json) |
+
 ### Project layout
 
 ```text

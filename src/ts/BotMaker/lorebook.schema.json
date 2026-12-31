@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BotMaker lorebook",
+  "anyOf": [
+    {
+      "type": "array",
+      "items": {
+        "$ref": "lorebook.schema.json#/$defs/entry"
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "risu"
+        },
+        "ver": {
+          "type": "number"
+        },
+        "data": {
+          "type": "array",
+          "items": {
+            "$ref": "lorebook.schema.json#/$defs/entry"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "data"
+      ]
+    }
+  ],
+  "$defs": {
+    "entry": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "content": {
+              "$ref": "common.schema.json#/$defs/text"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "insertorder": {
+              "type": "number"
+            },
+            "alwaysActive": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ]
+        },
+        {
+          "$ref": "common.schema.json#/$defs/file"
+        }
+      ]
+    }
+  }
+}
