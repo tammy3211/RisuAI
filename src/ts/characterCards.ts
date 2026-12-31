@@ -28,13 +28,20 @@ const NIGHTLY_HUB_URL = 'https://nightly.sv.risuai.xyz'
 export const hubURL = isNodeServer
     ? '/hub-proxy'
     : (import.meta.env.VITE_RISU_NIGHTLY_BUILD === 'TRUE' || localStorage.getItem('hub') === 'nightly')
-    ? NIGHTLY_HUB_URL 
+    ? NIGHTLY_HUB_URL
     : EXTERNAL_HUB_URL;
 
-export async function importCharacter() {
+export function isTrustedHubOrigin(origin: string) {
+    if (origin === EXTERNAL_HUB_URL || origin === NIGHTLY_HUB_URL || origin === window.location.origin) {
+        return true;
+    }
+    return import.meta.env.DEV && (origin === 'http://127.0.0.1' || origin.startsWith('http://127.0.0.1:'));
+}
+
+export async function importCharacter(pickedFiles?: File[]) {
     try {
-        const files = await selectFileByDom(["*"], 'multiple')
-        if(!files){
+        const files = pickedFiles ?? await selectFileByDom(["*"], 'multiple')
+        if(files.length === 0){
             return
         } else {
             selectedCharID.set(-1)
@@ -122,11 +129,14 @@ export async function importCharacterProcess<T extends boolean = false>(f:{
                 charXMode = v.success ? 'skippable' : 'signal'
             }
             else{
-                const rsp = new Response(f.data as any)
-                f.data = new Uint8Array(await rsp.arrayBuffer())
-                const v = await CharXSkippableChecker(f.data)
-                signal = v.hash
-                charXMode = v.success ? 'skippable' : 'signal'
+                try {
+                    const v = await CharXSkippableChecker(f.data)
+                    signal = v.hash
+                    charXMode = v.success ? 'skippable' : 'signal'
+                } catch (error) {
+                    // Only an upload shortcut, so import normally without it
+                    console.error(error)
+                }
             }
         }
         
@@ -151,7 +161,8 @@ export async function importCharacterProcess<T extends boolean = false>(f:{
         }
         let lorebook:loreBook[] = null
         if(importer.moduleData){
-            const md = await readModule(Buffer.from(importer.moduleData))
+            // Asked once from the card after assets are saved; asking here gets hidden by the asset progress alert
+            const md = await readModule(Buffer.from(importer.moduleData), {confirmLowLevelAccess: false})
             card.data.extensions ??= {}
             card.data.extensions.risuai ??= {}
             card.data.extensions.risuai.triggerscript = md.trigger ?? []
