@@ -16,7 +16,7 @@
 
 
   } from "../../ts/stores.svelte";
-    import { setDatabase, type folder, type character } from "../../ts/storage/database.svelte";
+    import { setDatabase, type folder } from "../../ts/storage/database.svelte";
     import { DBState } from 'src/ts/stores.svelte';
     import BarIcon from "./BarIcon.svelte";
     import SidebarIndicator from "./SidebarIndicator.svelte";
@@ -34,7 +34,6 @@
   addCharacter,
     changeChar,
     getCharImage,
-    characterFormatUpdate,
   } from "../../ts/characters";
     import CharConfig from "./CharConfig.svelte";
     import { language } from "../../lang";
@@ -52,8 +51,8 @@
     import QuickSettingsGui from "../Others/QuickSettingsGUI.svelte";
     import PluginDefinedIcon from "../Others/PluginDefinedIcon.svelte";
   import { loadSaveFolderBots, type SaveFolderBot } from "../../ts/BotMaker/saveFolderLoader.svelte";
-  import { parseBotJson } from "../../ts/BotMaker/MockCharParser";
-  import { currentSaveFolderBot } from "../../ts/BotMaker/saveFolderSync";
+  import { openFolderBot } from "../../ts/BotMaker/saveFolderSync";
+  import { folderFor } from "../../ts/BotMaker/folderRegistry";
     import { RISU_SIDEBAR_DRAG_TYPE } from "src/ts/dragTypes";
     import { sidebarTouchDrag } from "src/ts/gui/sidebarTouchDrag";
   let sideBarMode = $state(0);
@@ -95,8 +94,7 @@
     for (const id of DBState.db.characterOrder) {
       if(typeof(id) === 'string'){
         const index = idObject[id] ?? -1
-        // 0번 인덱스는 Save 폴더 봇용 가상 슬롯이므로 목록에서 제외
-        if(index !== -1 && index !== 0){
+        if(index !== -1){
           const cha = DBState.db.characters[index]
           newCharImages.push({
             img:cha.image ?? "",
@@ -111,8 +109,7 @@
         let folderCharImages: sortTypeNormal[] = []
         for(const id of folder.data){
           const index = idObject[id] ?? -1
-          // 0번 인덱스 제외
-          if(index !== -1 && index !== 0){
+          if(index !== -1){
             const cha = DBState.db.characters[index]
             folderCharImages.push({
               img:cha.image ?? "",
@@ -817,7 +814,8 @@
             {#if saveFolderOpen}
               <FolderOpenIcon />
             {:else}
-              <FolderIcon />
+              {@const Icon = folderIcons.folder}
+              <Icon />
             {/if}
           </SidebarAvatar>
         </div>
@@ -828,26 +826,12 @@
             <div class="h-4 min-h-4 w-14 relative z-20"></div>
           {#each saveFolderBots as bot}
             <div class="group relative flex items-center px-2 z-10" role="listitem" draggable="false" ondragstart={(e) => e.preventDefault()}>
-              <SidebarIndicator isActive={$selectedCharID === 0 && $currentSaveFolderBot?.folderName === bot.folderName} />
+              <SidebarIndicator isActive={folderFor(DBState.db.characters[$selectedCharID]) === bot.folderName} />
               <div role="button" tabindex="0" 
                 onclick={async () => { 
                   try {
-                    console.log('[Save Folder] Loading bot:', bot.folderName);
-                    const { character: loadedBot, sourceMap } = await parseBotJson(bot.folderName);
-                    
-                    const updatedBot = characterFormatUpdate(loadedBot)
-                    
-                    if (updatedBot && updatedBot.type !== 'group') {
-                    currentSaveFolderBot.set({
-                        character: updatedBot,
-                        folderName: bot.folderName,
-                        isDirty: false,
-                        sourceMap
-                    })
-                    // 실제 배열에도 저장 (Svelte 반응성을 위해 필수)
-                    DBState.db.characters[0] = updatedBot
-                    }
-                    selectedCharID.set(0)
+                    const index = await openFolderBot(bot.folderName)
+                    selectedCharID.set(index)
                     reseter()
                   } catch (error) {
                     console.error('Failed to load save folder bot:', error);
@@ -960,7 +944,7 @@
     <!-- <button class="border-none bg-transparent p-0 text-textcolor"><X /></button> -->
   </button>
   {#if sideBarMode === 0}
-    {#if ($selectedCharID < 0) || $settingsOpen}
+    {#if $selectedCharID < 0 || $settingsOpen}
       <div>
         <h1 class="text-xl">{language.welcomeToRisuai}</h1>
         <span class="text-xs text-textcolor2">{language.selectBotToStartChatting}</span>
@@ -1008,13 +992,7 @@
       {:else if $botMakerMode}
         <CharConfig />
       {:else}
-        {#if $selectedCharID === 0}
-            {#if $currentSaveFolderBot}
-                <SideChatList bind:chara={DBState.db.characters[0]} />
-            {/if}
-        {:else}
-            <SideChatList bind:chara={ DBState.db.characters[$selectedCharID]} />
-        {/if}
+        <SideChatList bind:chara={ DBState.db.characters[$selectedCharID]} />
       {/if}
     {/if}
   {/if}

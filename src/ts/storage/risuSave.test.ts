@@ -1,3 +1,4 @@
+import { databaseForSave, registerFolder, unregisterFolder } from '../BotMaker/folderRegistry'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
@@ -803,3 +804,24 @@ function equalBytes(a: Uint8Array, b: Uint8Array) {
     }
     return true
 }
+
+it('keeps legitimate unnamed utility characters and excludes folder chats across restarts', async () => {
+    let db = makeDatabase()
+    Object.assign(db.characters[0], { name: '', utilityBot: true })
+    const ids = db.characters.map((char: { chaId: string }) => char.chaId)
+    registerFolder('project', 'Project')
+    try {
+        for (let i = 0; i < 3; i++) {
+            db.characters.push(makeCharacter('project', [makeChat('temp', 'Temporary', makeMessages(2))]))
+            db.characterOrder.push('project')
+            const encoder = await makeSplitEncoder(databaseForSave(db))
+            const file = encoder.encode()
+            expect(chatBlocksOf(file, 'project')).toHaveLength(0)
+            db = await decode(file)
+            expect(db.characters.map((char: { chaId: string }) => char.chaId)).toEqual(ids)
+            expect(db.characterOrder).not.toContain('project')
+        }
+    } finally {
+        unregisterFolder('project')
+    }
+})

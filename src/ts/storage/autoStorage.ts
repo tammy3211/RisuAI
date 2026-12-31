@@ -1,3 +1,4 @@
+import { databaseForSave } from "../BotMaker/folderRegistry"
 import localforage from "localforage"
 import { replaceDbResources } from "../globalApi.svelte"
 import { isNodeServer } from "src/ts/platform"
@@ -154,7 +155,7 @@ export class AutoStorage{
             }
 
             const dba = replaceDbResources(db, replaced)
-            const comp = await encodeRisuSave(dba, { compression: true, kv: saveKV })
+            const comp = await encodeRisuSave(databaseForSave(dba), { compression: true, kv: saveKV })
             //try decoding
             try {
                 const z:Database = (await decodeRisuSave(comp)).database

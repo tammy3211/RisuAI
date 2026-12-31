@@ -1,3 +1,4 @@
+import { databaseForSave } from "../BotMaker/folderRegistry"
 import { alertConfirm, alertError, alertInput, alertNormal, alertSelect, alertStore } from "../alert";
 import { getDatabase, type Database } from "../storage/database.svelte";
 import { forageStorage, getUncleanables, openURL } from "../globalApi.svelte";
@@ -229,7 +230,7 @@ async function backupDriveData(ACCESS_TOKEN:string) {
         await createFileInFolder(ACCESS_TOKEN, payload.backupName, payload.encoded)
     }
 
-    const dbData = await encodeRisuSave(getDatabase(), { compression: true, kv: saveKV })
+    const dbData = await encodeRisuSave(databaseForSave(getDatabase()), { compression: true, kv: saveKV })
 
     alertStore.set({
         type: "wait",
@@ -425,7 +426,7 @@ async function loadDriveData(ACCESS_TOKEN:string, mode: 'backup'|'sync'):Promise
         }
         db.didFirstSetup = true
         //a restored backup brings its own SaveKV data; sync data has none, so this device's data is kept
-        const dbData = await encodeRisuSave(db, { compression: true, kv: mode === 'sync' ? saveKV : saveKVSourceFromData(kv) })
+        const dbData = await encodeRisuSave(databaseForSave(db), { compression: true, kv: mode === 'sync' ? saveKV : saveKVSourceFromData(kv) })
 
         if(isTauri){
             await writeFile('database/database.bin', dbData, {baseDir: BaseDirectory.AppData})

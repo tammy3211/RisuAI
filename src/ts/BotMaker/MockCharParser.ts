@@ -79,10 +79,7 @@ async function recursiveTraverse(
 
         const res = await fetch(fetchUrl);
         if (!res.ok) {
-          console.warn(`[BotJsonParser] Failed to load ref: ${resolvedUrl} (${res.status})`);
-          // 실패 시 빈 문자열로 대체하여 UI 크래시 방지
-          obj[key] = "";
-          continue;
+          throw new Error('Failed to load ref: ' + resolvedUrl + ' (' + res.status + ')');
         }
 
         let childData;
@@ -113,8 +110,7 @@ async function recursiveTraverse(
         obj[key] = childData;
       } catch (e) {
         console.error(`[BotJsonParser] Error loading ref ${resolvedUrl}:`, e);
-        // 에러 시 빈 문자열로 대체
-        obj[key] = "";
+        throw e;
       }
 
     } else {
@@ -139,7 +135,7 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
     const response = await fetch(entryUrl);
     if (!response.ok) {
       console.warn(`[BotJsonParser] Failed to load ${folderName}: HTTP ${response.status}`);
-      return { character: botJson, sourceMap: {} };
+      return { character: botJson, sourceMap: {}, error: true };
     }
 
     const text = await response.text();
@@ -180,12 +176,13 @@ export async function parseBotJson(folderName: string, options?: { skipFormatUpd
     // jsonData의 값으로 botJson을 덮어씀 (defaults는 기존값 유지이므로 assign 사용)
     Object.assign(botJson, omit(jsonData, ['globalLore', 'customscript', 'triggerscript']));
 
-    // sync.json에서 character 필수 필드 로드 및 병합
+    // Read the persisted ID after validation creates or repairs sync.json.
+    if (!await validateFileContent(folderName, jsonData, sourceMap)) {
+      throw new Error("Invalid folder metadata: " + folderName);
+    }
     const parsedJson = await loadSyncJson(folderName);
+    if (!parsedJson?.chaId) throw new Error("Missing folder ID: " + folderName);
     mergeSyncToCharacter(botJson, parsedJson);
-
-    // 파일 유효성 검사 및 수정
-    await validateFileContent(folderName, jsonData, sourceMap);
 
     // characterFormatUpdate 적용 및 파일 저장 (최초 로드 시에만)
     if (!options?.skipFormatUpdate) {

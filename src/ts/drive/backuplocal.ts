@@ -1,3 +1,4 @@
+import { databaseForSave } from "../BotMaker/folderRegistry"
 import { BaseDirectory, readFile, readDir, writeFile } from "@tauri-apps/plugin-fs";
 import localforage from "localforage";
 import { alertError, alertNormal, alertStore, alertWait, alertMd, alertConfirm } from "../alert";
@@ -23,7 +24,7 @@ function getBasename(data:string){
 
 export async function SaveLocalBackup(){
     alertWait("Saving local backup...")
-    const db = getDatabase()
+    const db = databaseForSave(getDatabase())
     const coldStoragePayloads = await collectColdStorageBackupPayloads(db)
     const unavailableColdStorageKeys = [...coldStoragePayloads.missingKeys, ...coldStoragePayloads.invalidKeys]
     if(!await confirmIncompleteColdStorageOperation(db, unavailableColdStorageKeys, 'backup')){
@@ -219,7 +220,7 @@ export async function SavePartialLocalBackup(){
     }
     
     alertWait("Saving partial local backup...")
-    const db = getDatabase()
+    const db = databaseForSave(getDatabase())
     const coldStoragePayloads = await collectColdStorageBackupPayloads(db)
     const unavailableColdStorageKeys = [...coldStoragePayloads.missingKeys, ...coldStoragePayloads.invalidKeys]
     if(!await confirmIncompleteColdStorageOperation(db, unavailableColdStorageKeys, 'backup')){

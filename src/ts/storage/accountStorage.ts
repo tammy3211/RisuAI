@@ -1,3 +1,4 @@
+import { databaseForSave } from "../BotMaker/folderRegistry"
 import { writable } from "svelte/store"
 import { getDatabase } from "./database.svelte"
 import localforage from "localforage"
@@ -306,7 +307,7 @@ export async function unMigrationAccount() {
     }
 
     db.account = null
-    await MigrationStorage.setItem('database/database.bin', await encodeRisuSave(db, { kv: saveKV }))
+    await MigrationStorage.setItem('database/database.bin', await encodeRisuSave(databaseForSave(db), { kv: saveKV }))
     // The downloads above need the sionyw login; remove it only now
     if(sionywWasActive){
         await clearSionywCredentials()

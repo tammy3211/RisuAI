@@ -235,7 +235,7 @@ function ensureSyncFields(target: any): boolean {
   let modified = false;
 
   // chaId 검사 및 생성 (sync.json 전용)
-  if (target.chaId !== undefined && (!target.chaId || target.chaId === "")) {
+  if (typeof target.chaId !== "string" || !target.chaId) {
     target.chaId = uuid();
     modified = true;
   }

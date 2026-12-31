@@ -162,21 +162,9 @@ export async function readFile(folderName: string, filePath: string): Promise<st
 export async function writeFile(folderName: string, filePath: string, content: string): Promise<boolean> {
   const url = `/api/save/${folderName}/file/${filePath}`;
 
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      body: content
-    });
-
-    if (!res.ok) {
-      console.error(`[FileManager] Failed to write ${filePath}: ${res.status}`);
-      return false;
-    }
-    return true;
-  } catch (error) {
-    console.error(`[FileManager] Error writing ${filePath}:`, error);
-    return false;
-  }
+  const res = await fetch(url, { method: 'POST', body: content });
+  if (!res.ok) throw new Error('Failed to write ' + filePath + ': ' + res.status);
+  return true;
 }
 
 /**

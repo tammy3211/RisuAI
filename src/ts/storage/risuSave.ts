@@ -858,14 +858,6 @@ export class RisuSaveDecoder {
                     case RisuSaveType.CHARACTER_WITHOUT_CHAT:{
                         db.characters ??= [];
                         const character = JSON.parse(this.blocks[key].content);
-
-                        // SaveFolderBot 저장용 빈 캐릭터(utilityBot) 필터링
-                        // 0번 슬롯은 SaveFolderBot 전용으로 예약됨
-                        if (character.utilityBot && character.type === 'character' && !character.name) {
-                            console.log('[RisuSave] Skipping empty utilityBot placeholder at index', db.characters.length);
-                            continue;
-                        }
-
                         //a CHARACTER_WITHOUT_CHAT block with a chats array is a legacy full character
                         const chatIds = this.blocks[key].type === RisuSaveType.CHARACTER_WITHOUT_CHAT ? getSplitChatIds(character) : null;
                         if(chatIds){

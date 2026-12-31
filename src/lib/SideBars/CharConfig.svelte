@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { folderFor } from "src/ts/BotMaker/folderRegistry"
     import { language } from "../../lang";
     import { tokenizeAccurate } from "../../ts/tokenizer";
     import { getCurrentCharacter, saveImage as saveAsset, type character, type groupChat } from "../../ts/storage/database.svelte";
@@ -775,7 +776,7 @@
         {/if}
     {/if}
 
-    {#if $selectedCharID !== 0}
+    {#if !folderFor(DBState.db.characters[$selectedCharID])}
         <Button onclick={async () => {
             removeChar($selectedCharID, DBState.db.characters[$selectedCharID].name)
         }} className="mt-2 risu-share-btn risu-share-remove" size="sm">{ DBState.db.characters[$selectedCharID].type === 'group' ? language.removeGroup : language.removeCharacter}</Button>

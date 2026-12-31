@@ -1,3 +1,4 @@
+import { databaseForSave, folderFor } from "./BotMaker/folderRegistry"
 import {
     writeFile,
     BaseDirectory,
@@ -133,19 +134,8 @@ export async function getFileSrc(loc: string) {
     if (loc.startsWith('/api/save/')) return loc;
     if (loc.startsWith('http') || loc.startsWith('blob:') || loc.startsWith('data:')) return loc;
 
-    const { selectedCharID } = await import('./stores.svelte');
-    const charId = get(selectedCharID);
-
-    if (charId === 0) {
-        const { currentSaveFolderBot } = await import('./BotMaker/saveFolderSync');
-        const current = get(currentSaveFolderBot);
-
-        if (current) {
-            const folderName = current.folderName;
-            const path = `/api/save/${folderName}/file/${loc}`;
-            return path;
-        }
-    }
+    const folder = folderFor(DBState.db?.characters?.[get(selectedCharID)])
+    if (folder && /^assets\/(icon|emotions|other)\//.test(loc)) return '/api/save/' + folder + '/file/' + loc
 
     if (isTauri) {
         if (loc.startsWith('assets')) {
@@ -244,17 +234,12 @@ let appDataDirPath = ''
  * @returns {Promise<Uint8Array>} - A promise that resolves to the data of the image file.
  */
 export async function readImage(data: string) {
-    const { selectedCharID } = await import('./stores.svelte');
-    const charId = get(selectedCharID);
-
-    if (charId === 0) {
-        const { currentSaveFolderBot } = await import('./BotMaker/saveFolderSync');
-        const current = get(currentSaveFolderBot);
-
-        if (current) {
-            const { loadAssetFromFolder } = await import('./BotMaker/SaveFolderFileManager');
-            return await loadAssetFromFolder(current.folderName, data) as unknown as Uint8Array;
-        }
+    const folder = folderFor(DBState.db?.characters?.[get(selectedCharID)])
+    if (folder && /^assets\/(icon|emotions|other)\//.test(data)) {
+        const { loadAssetFromFolder } = await import('./BotMaker/SaveFolderFileManager')
+        const bytes = await loadAssetFromFolder(folder, data)
+        if (!bytes) throw new Error('Missing folder asset: ' + data)
+        return bytes
     }
 
     if (isTauri) {
@@ -280,36 +265,12 @@ export async function readImage(data: string) {
  * @returns {Promise<string>} - A promise that resolves to the path of the saved asset file.
  */
 export async function saveAsset(data: Uint8Array, customId: string = '', Extension: string = '', Name?: string, type?: "other" | "icon" | "emotions"): Promise<string> {
-    // Save Folder Bot (char[0]) 체크
-    const { selectedCharID } = await import('./stores.svelte');
-    const charId = get(selectedCharID);
-    
-    console.log('Saving asset for char ID:', charId, 'with Name:', Name, 'and fileName:', Extension);
-    if (charId === 0) {
-        // char[0]이면 Save Folder에 저장
-        const { currentSaveFolderBot } = await import('./BotMaker/saveFolderSync');
-        const current = get(currentSaveFolderBot);
-        
-        console.log('Current Save Folder Bot:', current.folderName);
-
-        let assettype: "other" | "icon" | "emotions" = "other"; // 기본값 설정
-        if (type) {
-            assettype = type;
-        }
-
-        if (current) {
-            const { saveAssetToFolder } = await import('./BotMaker/SaveFolderFileManager');
-            return await saveAssetToFolder(
-                current.folderName,
-                assettype,
-                data,
-                Name ? Name : customId,
-                Extension
-            );
-        }
+    const folder = folderFor(DBState.db?.characters?.[get(selectedCharID)])
+    if (folder) {
+        const { saveAssetToFolder } = await import('./BotMaker/SaveFolderFileManager')
+        return saveAssetToFolder(folder, type ?? 'other', data, Name || customId, Extension)
     }
-    
-    // 일반 캐릭터: 원본 로직 (localforage)
+
     let id = ''
     if (customId !== '') {
         id = customId
@@ -472,7 +433,7 @@ export async function saveDb() {
     }
 
     let encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
-    await encoder.init(getDatabase(), {
+    await encoder.init(databaseForSave(getDatabase()), {
         compression: forageStorage.isAccount,
         kv: saveKV
     })
@@ -563,7 +524,7 @@ export async function saveDb() {
             }
             if (requiresFullEncoderReload.state) {
                 encoder = new RisuSaveEncoder({ splitChats: wantsSplitChats() })
-                await encoder.init(getDatabase(), {
+                await encoder.init(databaseForSave(getDatabase()), {
                     compression: forageStorage.isAccount,
                     skipRemoteSavingOnCharacters: false,
                     kv: saveKV
@@ -616,7 +577,7 @@ export async function saveDb() {
                 }
             }
             // the encoder consumes its argument; keep toSave intact in case this attempt fails
-            await encoder.set(db, safeStructuredClone(toSave))
+            await encoder.set(databaseForSave(db), safeStructuredClone(toSave))
             const encoded = encoder.encode()
             if (!encoded) {
                 saveKV.markDirty(kvDirty)
@@ -1437,6 +1398,7 @@ export function checkCharOrder() {
 
     for (let i = 0; i < DBState.db.characters.length; i++) {
         const char = DBState.db.characters[i]
+        if (folderFor(char)) continue
         const charId = char.chaId
         if (!char.trashTime) {
             charIdSet.add(charId)
