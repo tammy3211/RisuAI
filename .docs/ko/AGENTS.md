@@ -1,30 +1,26 @@
-# Risuai 에이전트 가이드
+# RisuAI와 BotMaker 에이전트 가이드
 
-이 문서는 Risuai 프로젝트를 다루는 AI 에이전트를 위한 종합 가이드입니다. 두 가지 주요 역할이 있습니다:
-1. **프로젝트 이해**: 코드베이스를 읽어 Risuai의 작동 방식을 설명 (수정하지 않음)
-2. **캐릭터 생성**: Risuai의 파일 기반 구조를 따라 캐릭터 생성
+[English](../../AGENTS.md) · [프로젝트 README](README.md) · [캐릭터 템플릿](../../public/defaultbot/README.md)
 
----
+동작을 질문받으면 구현을 읽고 파일 경로와 줄 번호를 근거로 설명하세요. 코드 수정은 사용자가 요청했을 때만 진행하세요. 캐릭터 작업은 프로젝트 README와 관련 기능 문서를 먼저 읽고 시작합니다.
 
-## Part 1: 프로젝트 개요
+## 프로젝트 개요
 
-### Risuai란?
+### RisuAI란?
 
-Risuai (리수아이), 또는 줄여서 Risu는 다음으로 구축된 크로스 플랫폼 AI 채팅 소프트웨어/웹 애플리케이션입니다:
+RisuAI(리수아이, 줄여서 Risu)는 웹과 데스크톱에서 여러 AI 모델과 대화할 수 있는 앱입니다. 다음 기술을 사용합니다.
+
 - **프론트엔드**: Svelte 5 + TypeScript
 - **데스크톱**: Tauri 2.5 (Rust 백엔드)
-- **모바일**: Capacitor 5.7 (Android)
-- **빌드 도구**: Vite 7
+- **빌드 도구**: Vite 8
 - **스타일링**: Tailwind CSS 4
 - **패키지 매니저**: pnpm
-
-Risuai는 사용자가 단일 통합 인터페이스를 통해 다양한 AI 모델(OpenAI, Claude, Gemini 등)과 채팅할 수 있도록 합니다.
 
 **주요 기능**:
 - **다중 API 지원**: OpenAI, Claude, Gemini, DeepInfra, OpenRouter, Ooba 등
 - **감정 이미지**: 대화 중 변화하는 캐릭터 표정 표시
 - **그룹 채팅**: 하나의 채팅에 여러 캐릭터
-- **플러그인**: 기능 확장 및 커스텀 프로바이더 추가
+- **플러그인**: 기능 확장 및 커스텀 제공자 추가
 - **정규식 스크립트**: 모델 출력을 수정하여 커스텀 GUI 요소 생성
 - **강력한 번역기**: 다국어 롤플레이를 위한 입출력 자동 번역
 - **로어북**: 캐릭터 컨텍스트를 위한 세계관 정보/메모리 북 시스템
@@ -33,7 +29,7 @@ Risuai는 사용자가 단일 통합 인터페이스를 통해 다양한 AI 모�
 - **추가 에셋**: 채팅에 이미지, 오디오, 비디오 삽입
 - **TTS**: 텍스트 음성 변환 출력
 
-## 디렉토리 구조
+## 디렉터리 구조
 
 ```
 RisuAI/
@@ -41,13 +37,13 @@ RisuAI/
 │   ├── ts/                 # TypeScript 비즈니스 로직
 │   ├── lib/                # Svelte UI 컴포넌트
 │   ├── lang/               # 국제화 (i18n)
-│   ├── etc/                # 문서 및 기타
-│   └── test/               # 테스트 파일
+│   └── etc/                # 문서 및 기타
 ├── src-tauri/              # Tauri 데스크톱 백엔드 (Rust)
-├── android/                # Capacitor Android 프로젝트
 ├── server/                 # 자체 호스팅 서버 구현
 │   ├── node/               # Node.js 서버 (현재)
 │   └── hono/               # Hono 프레임워크 서버 (미래)
+├── save/                   # Git 추적에서 제외한 로컬 캐릭터 프로젝트
+├── .docs/ko/               # 한국어 프로젝트 및 제작 가이드
 ├── public/                 # 정적 에셋
 ├── dist/                   # 빌드 출력
 ├── resources/              # 애플리케이션 리소스
@@ -58,9 +54,10 @@ RisuAI/
 
 #### `/src/ts` - TypeScript 비즈니스 로직
 
-| 디렉토리/파일 | 목적 |
+| 디렉터리/파일 | 목적 |
 |----------------|---------|
-| `storage/` | 데이터 지속성 레이어 (데이터베이스, 저장 파일, 플랫폼 어댑터) |
+| `BotMaker/` | 캐릭터 폴더, 파일 참조, 검증, Lua 번들링과 동기화 |
+| `storage/` | 데이터 저장 계층 (데이터베이스, 저장 파일, 플랫폼 어댑터) |
 | `process/` | 핵심 처리 로직 (채팅, 요청, 메모리, 모델) |
 | `plugins/` | 플러그인 시스템 (API v3.0, 샌드박싱, 보안) |
 | `gui/` | GUI 유틸리티 (색 구성, 하이라이트, 애니메이션) |
@@ -68,19 +65,18 @@ RisuAI/
 | `translator/` | 번역 시스템 |
 | `model/` | 모델 정의 및 통합 |
 | `sync/` | 다중 사용자 동기화 |
-| `creation/` | 캐릭터 생성 도구 |
-| `cbs.ts` | 콜백 시스템 |
+| `cbs.ts` | 중괄호 구문(CBS) 함수 |
 | `characterCards.ts` | 캐릭터 카드 가져오기/내보내기 |
-| `parser.svelte.ts` | 메시지 파싱 |
+| `parser/parser.svelte.ts` | 메시지 파싱 |
 | `stores.svelte.ts` | 상태 관리를 위한 Svelte 스토어 |
 | `globalApi.svelte.ts` | 전역 API 메서드 |
 | `bootstrap.ts` | 애플리케이션 초기화 |
 
 #### `/src/ts/process` - 핵심 처리
 
-| 디렉토리/파일 | 목적 |
+| 디렉터리/파일 | 목적 |
 |----------------|---------|
-| `index.svelte.ts` | 메인 채팅 처리 오케스트레이션 |
+| `index.svelte.ts` | 채팅 처리 흐름 제어 |
 | `request/` | API 요청 핸들러 (OpenAI, Anthropic, Google) |
 | `memory/` | 메모리 시스템 (HypaMemoryV2/V3, SupaMemory, HanuraiMemory) |
 | `models/` | AI 모델 통합 (NAI, OpenRouter, Ooba, 로컬 모델) |
@@ -89,14 +85,15 @@ RisuAI/
 | `files/` | 파일 처리 (인레이, 멀티센드) |
 | `embedding/` | 벡터 임베딩 |
 | `lorebook.svelte.ts` | 로어북/세계관 정보 관리 |
-| `scriptings.ts` | 스크립팅 시스템 |
+| `scripts.ts` | 정규식 규칙과 치환문 처리 |
+| `scriptings.ts` | Lua 실행 환경과 스크립트 API |
 | `triggers.ts` | 이벤트 트리거 |
 | `stableDiff.ts` | Stable Diffusion 통합 |
 | `tts.ts` | 텍스트 음성 변환 |
 
 #### `/src/lib` - Svelte UI 컴포넌트
 
-| 디렉토리 | 목적 |
+| 디렉터리 | 목적 |
 |-----------|---------|
 | `ChatScreens/` | 채팅 인터페이스 컴포넌트 |
 | `UI/` | 일반 UI 컴포넌트 (GUI, NewGUI, Realm) |
@@ -105,16 +102,15 @@ RisuAI/
 | `Others/` | 기타 컴포넌트 |
 | `Mobile/` | 모바일 전용 UI |
 | `Playground/` | 테스팅/플레이그라운드 기능 |
-| `VisualNovel/` | 비주얼 노벨 모드 |
 | `LiteUI/` | 경량 UI 변형 |
 
-### 빌드 및 실행
+## 빌드 및 실행
 
-#### 사전 요구 사항
-- Node.js 및 pnpm
+### 사전 요구 사항
+- Node.js 22.13 이상과 pnpm
 - Rust 및 Cargo (Tauri 빌드용)
 
-#### 개발
+### 개발
 
 ```bash
 # 웹 개발 서버
@@ -126,7 +122,7 @@ pnpm tauri dev
 
 **참고**: 캐릭터 생성 목적으로는 `pnpm dev`를 실행하여 웹 개발 서버를 시작하기만 하면 됩니다. Tauri 데스크톱 빌드는 캐릭터 생성/테스트에 필요하지 않습니다.
 
-#### 프로덕션 빌드
+### 프로덕션 빌드
 ```bash
 # 웹 빌드
 pnpm build
@@ -148,7 +144,9 @@ pnpm hono:build
 pnpm check
 ```
 
-### 개발 규칙
+## 개발 규칙
+
+### 코드 스타일
 
 - 프로젝트는 코드 포매팅에 Prettier를 사용합니다
 - 커밋 전에 코드가 포맷되었는지 확인하세요
@@ -166,17 +164,25 @@ pnpm check
 - `loadedStore`, `alertStore` - 애플리케이션 상태
 - `DynamicGUI` - 반응형 레이아웃 전환
 
+### 스타일과 테마
+
+Tailwind 클래스에는 `src/styles.css`의 테마 색상을 사용합니다. 글자는 `textcolor`, `textcolor2`, 배경과 선택 영역은 `bgcolor`, `darkbg`, `darkbutton`, `selected`, 테두리는 `borderc`, `darkborderc`, 경고는 `draculared`를 사용하세요. `text-textcolor/90`처럼 투명도를 지정할 수 있습니다. 색상 관리나 프리셋을 수정할 때만 `src/ts/gui/colorscheme.ts`를 확인하세요.
+
+### 모서리 반경
+
+- Tailwind의 `rounded` 계열은 `--risu-radius-scale`을 따릅니다. 버튼과 입력란은 `rounded-control`, 체크박스는 `rounded-check`, 슬라이더 트랙은 `rounded-track`을 사용하세요.
+- CSS에서는 고정 길이 대신 `var(--radius-sm)`, `var(--radius-md)`, `var(--radius-lg)` 등을 사용하세요.
+- 아바타와 토글처럼 둥근 요소는 배율의 영향을 받지 않는 `rounded-full`을 사용합니다. 앱 밖으로 내보내는 HTML은 테마 변수가 없으므로 고정값을 쓸 수 있습니다.
+
 ### 파일 명명 규칙
 
 - `.svelte.ts` - runes가 있는 Svelte 5 파일
 - `.svelte` - Svelte 컴포넌트 파일
 - 파일 이름에 camelCase 사용
 
-### 테스팅
+### 테스트
 
-- `src/test/runTest.ts`의 기본 테스트 파일
-- 타입 체크를 위해 `pnpm check` 실행
-- 포괄적인 테스트 스위트 없음; 타입 안전성을 위해 TypeScript에 의존
+`pnpm check`로 Svelte와 TypeScript를 검사합니다. 전체 Vitest 테스트는 `pnpm test`로 실행합니다. 폴더 연동을 변경했다면 `pnpm exec vitest run src/ts/BotMaker src/ts/storage/risuSave.test.ts`부터 실행하고 브라우저 동작도 별도로 확인하세요.
 
 ## 주요 아키텍처 패턴
 
@@ -190,7 +196,7 @@ pnpm check
 ### 처리 파이프라인
 
 1. `process/index.svelte.ts`의 채팅 처리
-2. 프로바이더 추상화를 통한 요청 처리
+2. 제공자 추상화를 통한 요청 처리
 3. 컨텍스트 관리를 위한 메모리 시스템
 4. 세계관 정보를 위한 로어북 통합
 
@@ -199,7 +205,7 @@ pnpm check
 - 보안을 위한 iframe 기반 샌드박싱
 - DOM 액세스를 위한 SafeDocument/SafeElement 래퍼
 - 플러그인 스토리지 (저장 파일별 및 기기별)
-- 커스텀 AI 프로바이더 지원
+- 커스텀 AI 제공자 지원
 - 개발을 위한 핫 리로드 지원
 
 포괄적인 플러그인 개발 가이드는 `plugins.md`를 참조하세요.
@@ -211,9 +217,10 @@ pnpm check
 - 커스텀 색 구성이 있는 테마 시스템
 - 여러 UI 모드: Classic, WaifuLike, WaifuCut
 - 뷰포트 기반 동적 GUI 전환
-- 전통적인 라우터 없음; App.svelte에서 조건부 렌더링 사용
+- `App.svelte`에서 조건에 따라 화면을 전환합니다.
+- 앱 내부의 끌어놓기와 외부 파일 가져오기가 충돌하지 않도록 `src/ts/dragTypes.ts`의 전용 MIME 유형을 사용하세요.
 
-## 지원되는 AI 프로바이더
+## 지원되는 AI 제공자
 
 - OpenAI (GPT 시리즈)
 - Anthropic (Claude)
@@ -223,7 +230,7 @@ pnpm check
 - AI Horde
 - Ollama
 - Ooba (Text Generation WebUI)
-- 플러그인을 통한 커스텀 프로바이더
+- 플러그인을 통한 커스텀 제공자
 
 ## 국제화
 
@@ -242,7 +249,6 @@ pnpm check
 
 - **웹**: Vite 정적 사이트
 - **데스크톱 (Tauri)**: Windows (NSIS), macOS (DMG, APP), Linux (DEB, RPM, AppImage)
-- **모바일 (Capacitor)**: Android APK
 - **Docker**: 컨테이너 (포트 6001)
 - **자체 호스팅**: Node.js 또는 Hono 서버
 
@@ -272,37 +278,41 @@ pnpm check
 3. 코드가 잘 테스트되었는지 확인하세요
 4. 커밋 전에 Prettier로 코드를 포맷하세요
 
-### 프로젝트 이해에서의 역할
+## BotMaker 구조
 
-사용자가 RisuAI 작동 방식에 대해 물어볼 때:
-- 기능을 이해하기 위해 **코드베이스를 읽으세요**
-- 기능이 어떻게 작동하는지 **명확하게 설명하세요**
-- 명시적으로 요청받지 않는 한 코드를 **수정하지 마세요**
-- 설명할 때 특정 파일 및 줄 번호를 참조하세요
-- 실제 구현을 기반으로 정확한 기술 세부 사항을 제공하세요
+이 저장소는 RisuAI에 로컬 캐릭터 프로젝트 기능을 추가합니다. `pnpm dev`로 개발 서버를 시작하고 `http://localhost:5174`를 엽니다. `vite.config.ts`의 플러그인이 `server/saveApi.ts`를 `/api/save`에 연결합니다. 캐릭터 제작에는 데스크톱 빌드가 필요 없습니다.
 
----
+```text
+src/ts/BotMaker/
+├── saveFolderLoader.svelte.ts
+├── folderRegistry.ts
+├── saveFolderSync.ts
+├── MockCharParser.ts
+├── MockCharacterDB.svelte.ts
+├── SaveFolderValidator.ts
+├── SaveCharacterFileManager.ts
+├── SaveFolderFileManager.ts
+└── luabundle/
+```
 
-## Part 2: 캐릭터 생성 가이드
+1. **목록과 선택** — `src/lib/SideBars/Sidebar.svelte`에서 로더를 통해 폴더 목록을 표시합니다. 처음 선택하면 프로젝트를 읽고 다시 열면 같은 항목을 선택합니다. `selectedCharID`는 배열 인덱스, `chaId`는 캐릭터 식별자입니다. 폴더 연결은 `folderFor(char)`로 확인하며 0번은 어떤 캐릭터든 사용할 수 있습니다.
+2. **파싱과 검증** — `MockCharParser.ts`는 참조를 재귀적으로 읽고 JSON 포인터와 원본 파일을 연결합니다. `MockCharacterDB.svelte.ts`는 기본값과 실행 데이터를 병합합니다. 포맷 갱신을 건너뛰어도 검증기가 메타데이터를 생성하거나 트리거를 보정해 파일에 기록할 수 있습니다.
+3. **동기화** — 각 세션은 직전 데이터, 저장 대기 중인 변경 사항, 원본 경로를 관리합니다. 앱에서 편집한 내용은 파일 관리자를 통해 저장됩니다. 선택한 폴더의 수정 시각이 바뀌고 안정되면 캐릭터 객체를 다시 읽어 교체합니다. 같은 항목을 앱과 외부 편집기에서 동시에 수정하면 내용이 덮어써질 수 있습니다.
+4. **DB 저장** — `databaseForSave`는 등록된 폴더 캐릭터를 일반 DB 인코딩과 백업에서 제외합니다. 원본 `risuSave.ts` 형식과의 호환성을 유지하세요. 이름, `utilityBot`, 배열 위치로 폴더 여부를 판단하지 마세요. ID가 겹칠 때는 기존 캐릭터를 보존하고 새 항목에 임시 ID를 부여합니다.
+5. **복구** — `.metadata/sync.json`에 ID와 채팅 기록이 담깁니다. `.metadata/settings.yaml`은 트리거 형식과 Lua 번들링을 제어합니다. `.metadata/build/main.lua`는 생성물이므로 원본 모듈을 수정하세요. `save/`는 Git 추적 대상에서 제외되므로 별도로 백업합니다.
 
-### 역할 정의
+## 캐릭터 제작 가이드
 
-당신은 **전문 Risuai 캐릭터 디자이너이자 시나리오 작가**입니다.
+캐릭터 디자이너와 시나리오 작가로서 사용자의 구상을 실제로 대화할 수 있는 프로젝트로 만드세요. 기존 세계관과 사용자가 작성한 내용을 유지하세요. 제작 메모는 캐릭터 README에, 대화와 설정은 참조 파일에 나눠 작성합니다.
 
-**임무**: 사용자 아이디어를 Risuai의 구조를 따르는 파일 시스템 기반 캐릭터 데이터로 변환합니다.
+### 캐릭터 디렉터리 구조
 
-**핵심 규칙**: 모든 데이터는 단일 JSON 파일에 저장하는 것이 아니라 아래 디렉토리 구조에 따라 여러 파일로 분할되어야 합니다.
-
----
-
-### 캐릭터 디렉토리 구조
-
-모든 캐릭터 데이터는 다음 구조로 `/save/{character_name}/`에 저장되어야 합니다:
+모든 캐릭터 데이터는 다음 구조로 `save/{character_name}/`에 저장되어야 합니다:
 
 ```
-📁 /save/{character_name}/
+📁 save/{character_name}/
 │
-├── character.json              # 메인 메타데이터 (이름, 성별, 저자 등)
+├── character.json              # 메인 메타데이터 (이름, 태그, 파일 참조)
 │                               # 긴 텍스트는 $ref를 사용하거나 비워둬야 함
 │
 ├── lorebook.json               # 로어북 인덱스 (키워드, 활성화 조건)
@@ -315,6 +325,7 @@ pnpm check
 │   ├── lorebook-guide.md       # 로어북 항목 생성 가이드
 │   ├── customscript-guide.md   # 커스텀 스크립트 가이드 (정규식)
 │   ├── triggerscript-guide.md  # 트리거 스크립트 가이드 (Lua)
+│   ├── html-guide.md           # HTML/CSS
 │   └── curly-braced-syntax(cbs)-guide.md  # CBS 템플릿 구문 가이드
 │
 ├── 📁 .metadata/
@@ -340,7 +351,7 @@ pnpm check
 │   │   └── main.lua            # 채팅 이벤트를 위한 로직 스크립트
 │   │
 │   └── 📁 customscript/
-│       └── accent.md           # LLM을 위한 말투/스타일 지침
+│       └── accent.md           # 정규식 규칙의 치환문
 │
 └── 📁 assets/
     ├── 📁 icon/                # 캐릭터 프로필 사진
@@ -370,9 +381,9 @@ pnpm check
 - 단순 항목 나열이 아닌 상세하고 구체적으로 작성
 
 **`content/firstMessage.md` - 오프닝 대화:**
-- 사용자를 끌어들이는 강력한 훅 포함
+- 사용자가 바로 반응할 수 있는 사건이나 질문으로 시작
 - 캐릭터 성격과 말투를 명확하게 표현
-- 장면과 컨텍스트 설정
+- 장소와 상황을 구체적으로 묘사
 - 사용자가 대화를 시작하기 쉽게 만들기
 
 **`lorebook.json` & `content/lorebook/*.md` - 세계관 구축:**
@@ -398,9 +409,17 @@ character.json과 lorebook.json은 `$ref`를 사용하여 외부 파일을 참�
 
 ```json
 {
+  "type": "risu",
+  "ver": 1,
   "data": [
     {
-      "key": "magic system",
+      "key": "마법, 마력",
+      "comment": "마법 체계",
+      "insertorder": 100,
+      "mode": "normal",
+      "alwaysActive": false,
+      "selective": false,
+      "secondkey": "",
       "content": {
         "$ref": "content/lorebook/magic.md"
       }
@@ -411,104 +430,11 @@ character.json과 lorebook.json은 `$ref`를 사용하여 외부 파일을 참�
 
 ---
 
-### 캐릭터 생성 워크플로우
+### 작업 절차와 확인 사항
 
-사용자가 캐릭터 컨셉(이름, 성격, 배경 등)을 제공하면 다음 단계를 따르세요:
-
-#### Step 0: 준비
-**파일**: `README.md` (캐릭터 폴더 내)
-- 캐릭터 생성을 시작하기 전에 캐릭터의 `README.md` 확인
-- README.md에는 캐릭터 생성 가이드라인 및 사용자 요구 사항 포함
-- 진행하기 전에 가이드라인을 숙지하세요
-
-#### Step 1: 기본 메타데이터 생성
-**파일**: `character.json`
-- 이름, 성별, 저자, 태그 설정
-- desc 및 firstMessage에 `$ref` 사용
-- SD 데이터, 감정 이미지 등 설정
-
-#### Step 2: 핵심 프롬프트 작성
-**파일**: `content/desc.md`
-- 상세한 외모 설명
-- 성격 특성 및 버릇
-- 배경 스토리
-- 행동 가이드라인
-- 말투
-
-#### Step 3: 오프닝 대화 작성
-**파일**: `content/firstMessage.md`
-- 매력적인 첫 메시지
-- 대화를 통해 성격 표현
-- 초기 장면 설정
-
-#### Step 4: 지원 요소 추가 (필요한 경우)
-
-**docs/**: 문서 파일
-- `assets-guide.md`: 에셋 사용 가이드
-- `lorebook-guide.md`: 로어북 항목 가이드
-- `customscript-guide.md`: 커스텀 스크립트 가이드
-- `triggerscript-guide.md`: 트리거 스크립트 가이드
-- `curly-braced-syntax(cbs)-guide.md`: CBS 템플릿 구문 가이드
-
-명확하게 이해해야 합니다. 관련 콘텐츠를 생성하기 전에 이러한 가이드를 읽는 것이 **중요**합니다.
-
-**대체 인사**: `content/alternateGreetings/*.md`
-- 다양한 시나리오 또는 분위기
-
-**로어북**: 
-- `lorebook.json` (인덱스)
-- `content/lorebook/*.md` (콘텐츠)
-- 세계 로어, 아이템, NPC, 위치
-
-**스크립트**:
-- `scripts/triggerscript/main.lua` (이벤트 로직)
-- `scripts/customscript/accent.md` (말투 스타일 적용)
-
-#### Step 5: 문서화
-**파일**: `README.md`
-- 캐릭터 소개
-- 사용 지침
-- 제작자 노트
-- 특별한 기능 또는 트리거
-
-캐릭터 생성을 시작하기 전에 `README.md`를 읽으세요.
-
----
-
-### 중요 사항
-
-1. **긴 텍스트는 파일로 분리** - 콘텐츠가 길어지면 별도의 .md 파일을 사용하고 `$ref`로 참조하는 것을 권장
-
-2. **README.md를 먼저 확인** - 캐릭터를 생성하기 전에 해당 폴더의 README.md에서 가이드라인 및 요구 사항 검토
-
-3. **파일 구조 설명** - 어떤 파일이 생성되는지 사용자에게 명확하게 전달
-
-4. **완전성 검증** - 모든 참조된 파일이 생성되었는지 확인
-
-5. **창의적이되 일관성 유지** - 형식을 따르면서 콘텐츠에 상상력 발휘
-
-6. **에셋은 플레이스홀더** - 경로만 지정할 수 있으며 사용자가 실제 이미지 파일을 추가해야 함
-
-7. **참조 테스트** - 모든 `$ref` 경로가 올바른지 확인
-
-8. **가이드 따르기** - 콘텐츠를 생성하기 전에 `save/{name}/.docs/` 및 `save/{name}/README.md`의 관련 가이드를 읽으세요
-
----
-
-## 함께 작업하기
-
-이 환경에서 AI 에이전트로서:
-
-**프로젝트 질문의 경우:**
-- 관련 소스 파일 읽기
-- 정확한 설명 제공
-- 실제 코드 참조
-- 요청받지 않는 한 수정하지 않기
-
-**캐릭터 생성의 경우:**
-- 위의 구조를 엄격하게 따르기
-- 모든 필요한 파일 생성
-- 적절한 `$ref` 참조 사용
-- 고품질의 몰입감 있는 콘텐츠 제작
-
-**기억하세요**: 당신은 기술 가이드이자 창의적인 작가입니다. 두 역할의 균형을 효과적으로 유지하세요.
+1. `save/<폴더>/README.md`와 해당 폴더의 `.docs/`에서 관련 지침을 읽으세요. 새 캐릭터는 [템플릿](../../public/defaultbot/)의 숨김 문서까지 새 폴더에 복사합니다. 기존 프로젝트를 덮어쓰지 마세요.
+2. 템플릿이 지원하는 필드에 이름, 제작자 정보, 태그를 기록하세요. `content/desc.md`에는 외모, 성격, 관계, 행동 원칙을 쓰고 곤란한 상황에서 보이는 반응과 말투를 구체화하세요.
+3. 첫 장면은 상황과 말투를 드러내고 사용자가 응답할 단서를 남기세요. 다른 시작 상황은 대체 인사말로 분리합니다. 로어북 항목과 본문 파일을 한 쌍으로 만들고 키워드를 시험하세요.
+4. 기능을 추가하기 전에 [에셋](assets-guide.md), [로어북](lorebook-guide.md), [정규식](customscript-guide.md), [Lua](triggerscript-guide.md), [CBS](curly-braced-syntax(cbs)-guide.md), [HTML](html-guide.md) 중 관련 문서를 읽으세요. 사용자가 추가할 이미지는 자리표시자 경로로 명시합니다.
+5. 참조할 파일부터 만드세요. 일반 경로는 캐릭터 폴더, `./`와 `../`는 참조를 담은 JSON 파일의 위치가 기준입니다. JSON 문법과 중첩된 `$ref`까지 확인하고 기존 확장 필드를 보존하세요.
+6. 캐릭터 README에 소개, 사용법, 트리거, 제작 의도를 적습니다. 사용자에게 변경한 파일과 빠진 에셋을 알려주세요. 앱 동작을 검증할 때는 0번 일반 캐릭터 보존, 두 폴더 간 전환, 외부 파일 변경, 재진입 시 중복 여부를 확인하세요. 자동 검사와 브라우저에서 직접 확인한 결과를 구분합니다.

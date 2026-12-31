@@ -2,31 +2,42 @@
 
 This document is based on the original work by @Serblue.
 
-## CBS Overview
+[Data](#1-data-syntaxes) · [Time](#2-time-syntaxes) · [Media](#3-asset-and-media-syntaxes) · [Math](#4-math-syntaxes) · [Strings](#5-string-syntaxes) · [Display](#7-ui-and-display-syntaxes) · [Variables](#12-variable-syntaxes) · [Arrays](#13-enhanced-array-syntaxes) · [Blocks](#15-block-syntaxes) · [Recipes](#recipes)
 
-**CBS (Curly Braced Syntaxes)** is a template syntax in the format `{{syntax}}` for inserting special values into text in RisuAI.
+## Reading a template
 
-### Basic Rules
-- **Usage Location**: Can be used in almost all text fields including `content/desc.md`, `content/firstMessage.md`, `content/lorebook/*.md`, `scripts/customscript/accent.md`, etc.
-- **Case Insensitive**: `{{user}}`, `{{User}}`, `{{USER}}` are all identical
-- **Nestable**: CBS can be used within CBS, like `{{calc::{{getvar::a}}+{{getvar::b}}}}`
-- **Parameter Separator**: Use `::` (double colon)
-- **Array Syntax**: Create arrays in format `{{array::A::B::C...}}`
-- **Block Syntax**: Start with `{{#NAME A}}` and end with `{{/NAME}}` or `{{/}}`
+CBS substitutes values in character descriptions, greetings, lore entries and many script replacements. Each call uses double braces. Separate arguments with `::`. In the reference below A, B and C are placeholders.
 
----
+```text
+{{char}} hands {{user}} the key.
+Room: {{getvar::location}}
+Remaining charges: {{calc::{{getvar::charges}}-1}}
+```
+
+Initialize `charges` before using it in arithmetic. The calculation displays a value without writing it back. Rendering text, building the prompt and executing a trigger have different capabilities.
+
+| Goal | Start here |
+|---|---|
+| Read a saved value | `{{getvar::hp}}` |
+| Compare two strings | `{{equal::West::west}}` yields `0` |
+| Display an image | `{{image::atrium}}` in a media-aware view |
+| Keep data between turns | Set a chat variable in a [trigger](triggerscript-guide.md#variables) |
+| Preserve a value as it was in an old reply | Capture it in the stored reply and use [regex groups](customscript-guide.md#patterns) |
+| Print an expression as text | `{{#escape}}{{user}}{{/escape}}` |
+
+Use the documented lowercase function names. Case handling of a function name says nothing about the case sensitivity of its arguments. In particular, `equal` compares strings exactly.
 
 ## 1. Data Syntaxes
 
 ### Basic Information
 - `{{char}}` / `{{bot}}` - Returns current character's name or nickname
 - `{{user}}` - Returns current user's name
-- `{{description}}` / `{{char_desc}}` / `{{chardesc}}` - Returns character's description field
-- `{{personality}}` / `{{char_persona}}` / `{{charpersona}}` - Returns character's personality field
+- `{{description}}` / `{{chardesc}}` - Returns character's description field
+- `{{personality}}` / `{{charpersona}}` - Returns character's personality field
 - `{{scenario}}` - Returns character interaction scenario/setting
 - `{{exampledialogue}}` / `{{example_dialogue}}` / `{{examplemessage}}` - Returns character's example dialogues/messages
-- `{{persona}}` / `{{user_persona}}` / `{{userpersona}}` - Returns user persona description
-- `{{lorebook}}` / `{{world_info}}` / `{{worldinfo}}` - Returns active lorebook entries as JSON array
+- `{{persona}}` / `{{userpersona}}` - Returns user persona description
+- `{{lorebook}}` / `{{worldinfo}}` - Lists serialized character, chat and module lore entries before activation and token filtering.
 
 ### Chat Related
 - `{{trigger_id}}` / `{{triggerid}}` - Returns the ID value of the element that triggered manual trigger
@@ -37,7 +48,7 @@ This document is based on the original work by @Serblue.
 - `{{lastmessage}}` - Returns content of last message in current chat
 - `{{lastmessageid}}` / `{{lastmessageindex}}` - Returns index of last message
 - `{{previouschatlog}}` / `{{previous_chat_log}}` - Returns message content at specified index
-- `{{firstmsgindex}}` / `{{first_msg_index}}` - Returns selected first message/alternate greeting index
+- `{{firstmsgindex}}` / `{{first_msg_index}}` - Returns `-1` for the main greeting and `0` for the first alternate greeting, increasing by one for each subsequent alternative
 - `{{userhistory}}` / `{{user_history}}` - Returns all user messages in current chat as JSON array
 - `{{charhistory}}` / `{{char_history}}` - Returns all character messages in current chat as JSON array
 
@@ -50,11 +61,10 @@ This document is based on the original work by @Serblue.
 - `{{screenheight}}` / `{{screen_height}}` - Returns current screen/viewport height as pixel string
 
 ### System Prompts
-- `{{mainprompt}}` / `{{main_prompt}}` / `{{system_prompt}}` - Returns main system prompt provided to AI model
+- `{{authornote}}` - Read the author note, with the template default as a fallback.
+- `{{mainprompt}}` / `{{main_prompt}}` / `{{systemprompt}}` - Returns main system prompt provided to AI model
 - `{{jb}}` / `{{jailbreak}}` - Returns jailbreak prompt text
-- `{{globalnote}}` / `{{ujb}}` / `{{global_note}}` - Returns global note (system note) text
-
----
+- `{{globalnote}}` / `{{ujb}}` - Returns global note (system note) text
 
 ## 2. Time Syntaxes
 
@@ -72,12 +82,10 @@ This document is based on the original work by @Serblue.
 - `{{idleduration}}` / `{{idle_duration}}` - Elapsed time (HH:MM:SS) since user's last message
 - `{{messageunixtimearray}}` / `{{message_unixtime_array}}` - Returns all message timestamps as JSON array
 
----
-
 ## 3. Asset and Media Syntaxes
 
 ### Asset Display
-- `{{asset::A}}` - Display additional asset A as appropriate element type
+- `{{asset::A}}` - Display a recognized video as a muted loop, otherwise display an image
 - `{{emotion::A}}` - Display emotion image A as image element
 - `{{audio::A}}` - Display audio asset A as audio element
 - `{{bg::A}}` - Display background image A as background image element
@@ -86,7 +94,7 @@ This document is based on the original work by @Serblue.
 - `{{video-img::A}}` - Display video asset A like an image
 - `{{image::A}}` - Display image asset A as image element
 - `{{img::A}}` - Display A as unstyled image element
-- `{{path::A}}` - Returns path data of additional asset A
+- `{{path::A}}` / `{{raw::A}}` - Returns path data of additional asset A
 
 ### Inlay Assets
 - `{{inlay::A}}` - Display unstyled inlay asset A (not inserted into model request)
@@ -98,8 +106,6 @@ This document is based on the original work by @Serblue.
 - `{{emotionlist}}` - Returns current character's emotion image names as JSON array
 - `{{chardisplayasset}}` - Returns character display asset names as JSON array
 - `{{source::A}}` - Returns profile source URL of user or character (A is "user" or "char")
-
----
 
 ## 4. Math Syntaxes
 
@@ -134,10 +140,8 @@ This document is based on the original work by @Serblue.
 - `{{average::A::B::C...}}` - Returns arithmetic mean of all numeric values
 
 ### Number Formatting
-- `{{fixnum::A::B}}` / `{{fix_number::A::B}}` - Rounds number A to B decimal places
+- `{{fixnum::A::B}}` / `{{fixnumber::A::B}}` - Rounds number A to B decimal places
 - `{{tonumber::A}}` - Extracts numeric characters (0-9) and decimal point from string A
-
----
 
 ## 5. String Syntaxes
 
@@ -160,8 +164,6 @@ This document is based on the original work by @Serblue.
 - `{{unicodedecode::A}}` / `{{unicode_decode::A}}` - Converts Unicode code point A to corresponding character
 - `{{u::A}}` / `{{ue::A}}` - Converts hexadecimal Unicode code A to character
 
----
-
 ## 6. Formatting Syntaxes
 
 ### Line Breaks
@@ -181,12 +183,10 @@ This document is based on the original work by @Serblue.
 - `{{displayescapedcolon}}` / `{{dec}}` / `{{:}}` - Display : not parsed as CBS separator
 - `{{displayescapedsemicolon}}` / `{{;}}` - Display ; without interfering with parsing
 
----
-
 ## 7. UI and Display Syntaxes
 
 ### Interactive Elements
-- `{{button::A::B}}` - Create HTML button with text A and trigger action B
+- `{{button::A::B}}` - Create a button labeled A with `risu-trigger` pointing to manual trigger B
 - `{{risu::A}}` - Display RisuAI logo at A pixel size (default 45px)
 
 ### File Display
@@ -194,7 +194,7 @@ This document is based on the original work by @Serblue.
 
 ### Comments and Documentation
 - `{{comment::A}}` - Display comment A in formatted div in display mode
-- `{{hiddenkey::A}}` / `{{hidden_key::A}}` - Acts as lorebook activation key but not included in model request
+- `{{hiddenkey::A}}` - Acts as lorebook activation key but not included in model request
 - `{{//A}}` - Comment A removed during parsing
 
 ### Special Display
@@ -205,28 +205,22 @@ This document is based on the original work by @Serblue.
 - `{{erase}}` - Erase text
 - `{{__}}` - Display underscore
 
----
-
 ## 8. Random and Probability Syntaxes
 
 ### Random Generation
 - `{{random}}` - Returns random number between 0 and 1
 - `{{randint::A::B}}` - Returns random integer between A and B (inclusive). Returns "NaN" for invalid arguments
-- `{{pick::A::B...}}` - Similar to random but uses hash-based deterministic selection for consistent results across messages (parameters required, returns first parameter in tokenization mode)
+- `{{pick::A::B...}}` - Choose deterministically for the current character, chat and message count
 - `{{roll::A}}` - Simulate dice roll using RPG notation (XdY). Defaults to 1d6 without arguments. Single number treated as number of sides
 - `{{rollp::A}}` - Similar to roll but uses hash-based randomization for consistent results within same message
 - `{{dice::A}}` - Simulate dice roll using standard RPG notation. Returns sum of all dice
 - `{{hash::A}}` - Generate deterministic 7-digit hash from input A. Same input always generates same output
-
----
 
 ## 9. Module and Asset Syntaxes
 
 ### Module Information
 - `{{module_enabled::A}}` / `{{moduleenabled::A}}` - Returns "1" if module with namespace A is enabled, "0" otherwise
 - `{{module_assetlist::A}}` / `{{moduleassetlist::A}}` - Returns JSON array of asset names available in module A. Returns empty string if module not found
-
----
 
 ## 10. Metadata Syntaxes
 
@@ -257,25 +251,24 @@ This document is based on the original work by @Serblue.
 - `{{metadata::imateapot}}` - Easter egg: returns 🫖
 - `{{iserror::A}}` - Returns "1" if A starts with "error:" (case insensitive), "0" otherwise
 
----
-
 ## 11. Conditional Syntaxes
 
 ### System State
 - `{{prefill_supported}}` / `{{prefillsupported}}` / `{{prefill}}` - Returns "1" if current model ID starts with "claude", "0" otherwise (checks if Claude model)
 - `{{jbtoggled}}` - Returns "1" if jailbreak toggle is enabled, "0" otherwise
-- `{{isfirstmsg}}` / `{{is_first_msg}}` / `{{is_first_message}}` / `{{isfirstmessage}}` - Returns "1" if current context is first message, "0" otherwise
+- `{{isfirstmsg}}` / `{{isfirstmessage}}` - Returns "1" if current context is first message, "0" otherwise
 
 ### Collection Conditions
 - `{{all::A::B::C...}}` - Returns "1" if all provided values are "1", "0" otherwise. Logical AND operation (single parameter treated as array)
 - `{{any::A::B::C...}}` - Returns "1" if any provided value is "1", "0" otherwise. Logical OR operation (single parameter treated as array)
 
----
-
 ## 12. Variable Syntaxes
 
 ### Chat Variables
-- `{{getvar::A}}` - Returns value of chat variable A (empty string if undefined)
+
+Writes require `runVar` and are suppressed by `rmVar`. Initialize numeric values before using `addvar`.
+
+- `{{getvar::A}}` - Return A from chat state, character defaults or template defaults, falling back to the string `null`
 - `{{setvar::A::B}}` - Set chat variable A to B (only executes when runVar is true)
 - `{{addvar::A::B}}` - Add numeric value B to chat variable A (only executes when runVar is true)
 - `{{setdefaultvar::A::B}}` - Set variable A to B only when it doesn't exist or is empty
@@ -290,19 +283,17 @@ This document is based on the original work by @Serblue.
 ### Control Flow
 - `{{return::A}}` - Set return value to A and force terminate script
 
----
-
 ## 13. Enhanced Array Syntaxes
 
 ### Array Creation/Manipulation
 - `{{makearray::A::B::C...}}` / `{{array::}}` / `{{a::}}` - Create JSON array with elements A, B, C...
-- `{{arraylength::A}}` / `{{array_length::A}}` - Returns length of JSON array A as string
-- `{{arrayelement::A::B}}` / `{{array_element::A::B}}` - Returns element at index B of array A
-- `{{arraypush::A::B}}` / `{{array_push::A::B}}` - Returns array with element B added to end of array A
-- `{{arraypop::A}}` / `{{array_pop::A}}` - Returns array with last element removed from array A
-- `{{arrayshift::A}}` / `{{array_shift::A}}` - Returns array with first element removed from array A
-- `{{arraysplice::A::B::C::D}}` / `{{array_splice::A::B::C::D}}` - Modify array A: remove C elements from index B, insert D
-- `{{arrayassert::A::B::C}}` / `{{array_assert::A::B::C}}` - Set element C at index B of array A only when index is out of range
+- `{{arraylength::A}}` - Returns length of JSON array A as string
+- `{{arrayelement::A::B}}` - Returns element at index B of array A
+- `{{arraypush::A::B}}` - Returns array with element B added to end of array A
+- `{{arraypop::A}}` - Returns array with last element removed from array A
+- `{{arrayshift::A}}` - Returns array with first element removed from array A
+- `{{arraysplice::A::B::C::D}}` - Modify array A: remove C elements from index B, insert D
+- `{{arrayassert::A::B::C}}` - Set element C at index B of array A only when index is out of range
 
 ### Array Transformation
 - `{{split::A::B}}` - Split string A by separator B and return as JSON array
@@ -313,17 +304,13 @@ This document is based on the original work by @Serblue.
 ### Collection Operations
 - `{{range::A}}` - Generate range based on array A parameters
 
----
-
 ## 14. Enhanced Dictionary Syntaxes
 
 ### Dictionary Manipulation
 - `{{makedict::A=B::C=D...}}` / `{{dict::}}` / `{{object::}}` / `{{o::}}` / `{{d::}}` - Create JSON object with key=value pairs
-- `{{dictelement::A::B}}` / `{{dict_element::A::B}}` / `{{object_element::A::B}}` - Returns value of key B in dictionary A
-- `{{objectassert::A::B::C}}` / `{{dict_assert::A::B::C}}` - Set property B of dictionary A to C only when property doesn't exist
+- `{{dictelement::A::B}}` / `{{objectelement::A::B}}` - Returns value of key B in dictionary A
+- `{{objectassert::A::B::C}}` / `{{dictassert::A::B::C}}` - Set property B of dictionary A to C when its current value is falsy, then return the updated JSON object
 - `{{element::A::B}}` / `{{ele::A::B}}` - Navigate nested objects/arrays using path B
-
----
 
 ## 15. Block Syntaxes
 
@@ -337,13 +324,11 @@ This document is based on the original work by @Serblue.
 - `{{#puredisplay}}...{{/puredisplay}}` - Display content without CBS processing (useful for raw HTML)
 
 ### Iteration Blocks
-- `{{#each A B}}...{{/each}}` - Repeat content for each element in array A, current element accessible as B
+- `{{#each A as B}}...{{/each}}` - Repeat content for each element in array A, read the current element with `{{slot::B}}`
 - `{{slot::A}}` - Used to access specific slot or property in various CBS functions
 
 ### Function Blocks
-- `{{position::A}}` - Define position for use with @@position <positionName> decorator
-
----
+- `{{position::A}}` - Define position for use with `@@position pt_name` decorator
 
 ## 16. Utility Syntaxes
 
@@ -356,70 +341,78 @@ This document is based on the original work by @Serblue.
 - `{{xordecrypt::A}}` / `{{xordecode::A}}` - Decrypt base64-encoded XOR string A to original text
 - `{{crypt::A}}` / `{{crypto::A}}` / `{{caesar::A}}` - Caesar cipher with default shift 32768
 
-## ⚠️ Warnings
+## Recipes
 
-### 1. `{{#if}}` Not Recommended
+### Branch on a variable
 
-`{{#if}}` is no longer recommended. **Use `{{#when}}` instead.**
+Use `#when` for new conditions. A simple true branch accepts `1` or `true`. Compare numeric strings explicitly when a value can be larger than one. Use `{{:else}}` for a fallback.
 
-❌ **Incorrect Usage**:
 ```cbs
-{{#if {{getvar::level}}>5}}
-Text
-{{/if}}
-```
-
-✅ **Correct Usage**:
-```cbs
-{{#when {{? {{getvar::level}}>5}}}}
-Text
+{{#when::{{getvar::level}}::>=::5}}
+The archivist opens the restricted shelves.
+{{:else}}
+The archivist points to the public catalog.
 {{/when}}
 ```
 
-### 2. Trigger Scripts Recommended for Variable Setting
+| Opening expression | Test |
+|---|---|
+| `{{#when::A::is::B}}` | Equality |
+| `{{#when::A::isnot::B}}` | Inequality |
+| `{{#when::A::>::B}}` | Numeric comparison. Also supports `<`, `>=` and `<=`. |
+| `{{#when::A::and::B}}`, `{{#when::A::or::B}}` | Combine conditions |
+| `{{#when::not::A}}` | Negation |
+| `{{#when::var::has_key}}` | Check whether a variable is true |
+| `{{#when::location::vis::Stacks}}` | Compare a chat variable to a literal |
+| `{{#when::toggle::show_stats}}` | Check a toggle |
+| `{{#when::keep::A}}` | Keep whitespace inside the selected branch |
 
-Variable setting CBS like `{{setvar}}` and `{{addvar}}` only work in limited contexts. For complex variable manipulation, it's recommended to use [`trigger scripts`](./triggerscript-guide.md).
+Close each block with `{{/when}}`. When debugging, replace the inner call with a known literal first.
 
-**Reasons**:
-- CBS variable setting only works in chat context
-- Doesn't work in HTML code insertion or non-chat environments
-- Trigger scripts are more powerful and stable
+### Iterate over names
 
-### 3. Be Careful with Array/Dictionary Nesting
+```cbs
+{{#each {{makearray::Atrium::Stacks::Garden}} as room}}
+- {{slot::room}}
+{{/each}}
+```
 
-**Prohibited Usage**:
-- Dictionary inside array: ❌
-- Dictionary inside dictionary: ❌
-- Array inside dictionary (not recommended): ⚠️
+Use `{{slot::room}}` inside the loop. `{{arrayelement::{{makearray::Atrium::Stacks}}::0}}` selects the first item. Out-of-range lookups can return the text `null`.
 
-**Correct Method**:
-If you need complex data structures, use [`trigger scripts`](./triggerscript-guide.md):
+### Read a dictionary
 
----
+```cbs
+{{dictelement::{{makedict::name=Iris::rank=Archivist}}::rank}}
+```
 
-## Usage Guidelines
+The expected result is `Archivist`. `makedict` splits each argument at its first equals sign and stores string values. A nested JSON value may need an additional decode step. For complex mutable data, prefer Lua `getState` and `setState` over several nested string conversions.
 
-### General Limitations
-1. **Chat Context Dependency**: Variable setting functions (`{{setvar}}`, `{{addvar}}`, `{{setdefaultvar}}`) only work in chat context where runVar is true, and do not work in HTML code insertion or other non-chat environments
-2. **Tokenization Mode**: Many time and random functions behave differently in tokenization mode (returning "00:00:00" or first parameter)
-3. **Message Context**: Functions like `{{messagetime}}`, `{{role}}`, `{{chat_index}}` return different values or error messages in non-chat contexts
-4. **Index Validation**: Array and chat history functions return "null", "Out of range", or error messages for invalid indices
-5. **Asset Scope**: Asset-related functions only work with current character's assets
-6. **Temporary Data**: Temporary variables and function arguments disappear after script execution ends
-7. **Implementation Preservation**: Some functions preserve typos for compatibility (e.g., `{{remaind}}`)
+### Choose between random and stable output
 
-### Best Practices
-1. **Context Awareness**: Use variable setting functions only in appropriate chat context, not in HTML code or general text processing
-2. **Error Handling**: Always check for potential null returns or error messages from context-dependent functions
-3. **Tokenization Consideration**: Be aware that random and time functions may return different values in tokenization mode
-4. **Index Safety**: Validate array indices and message indices before use to avoid "Out of range" errors
-5. **Function Composition**: Use function blocks for complex, reusable logic
-6. **Conditional Selection**: Use #when for advanced conditions with operators
-7. **Asset Management**: Remember that asset functions only work with current character's assets
+Use `{{random::rain::fog::sun}}` when reevaluation may change the result. `{{pick::rain::fog::sun}}` seeds selection from the character, chat and message count. It can change as the conversation advances. For a choice that must persist throughout a quest, make it once and store it.
 
----
+### Select a display asset
 
-## References
+```cbs
+{{#when::location::vis::Stacks}}
+{{image::stacks}}
+{{:else}}
+{{image::atrium}}
+{{/when}}
+```
 
-- **Complete CBS Function List**: [`src/ts/cbs.ts`](/src/ts/cbs.ts)
-- **CBS Execution Logic**: [`src/ts/process/index.svelte.ts`](/src/ts/process/index.svelte.ts) 
+Check both labels in `{{assetlist}}` and supply the files. A media token needs a rendering context. A plain prompt string may follow a different processing path. See the [asset guide](assets-guide.md).
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| `null` appears in a panel | Check spelling and defaults. A missing chat variable can return the literal string `null`. |
+| A counter never increments | `setvar`, `addvar` and `setdefaultvar` require `runVar` and are suppressed by `rmVar`. Use a trigger for reliable updates. |
+| A counter increments repeatedly | Avoid side effects during rendering. Move the change to a single input or button event. |
+| A message function returns an unexpected value | Check whether the caller supplied a message index, chat and role. |
+| A button misses its Lua handler | CBS buttons use manual triggers. Use `risu-btn` for [Lua button dispatch](triggerscript-guide.md#buttons-and-forms). |
+| A replacement appears literally | Check brace pairing and the processing stage. To expand CBS inside a regex pattern, enable `<cbs>` and `ableFlag`. |
+| A lorebook looks larger than the final prompt | `lorebook` enumerates source entries. Actual activation and budget selection are separate. |
+
+Repository references: `src/ts/cbs.ts` for registered functions, `src/ts/parser/chatVar.svelte.ts` for defaults and storage, `src/ts/parser/parser.svelte.ts` for rendering and `src/ts/parser/tests/cbs/` for executable cases.

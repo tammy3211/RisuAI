@@ -1,21 +1,31 @@
-# 로어북 (Lorebook) 구조 및 사용법
+# 로어북
 
-## 📁 폴더 구조
+[파일](#파일) · [매칭](#매칭) · [폴더](#폴더) · [재귀](#재귀) · [토큰 예산](#토큰-예산) · [데코레이터](#데코레이터) · [테스트](#테스트)
 
+로어북은 항목이 조건을 만족할 때 세계관 정보를 모델 컨텍스트에 추가합니다. 매 턴 필요한 정보는 짧은 핵심 항목이나 캐릭터 설명에 넣으세요. 선택적인 세부 정보에는 구체적인 트리거를 주세요.
+
+## 파일
+
+```text
+character.json
+lorebook.json
+content/lorebook/
+├── library.md
+├── ward.md
+└── archivist.md
 ```
-/save/{character_name}/
-├── lorebook.json              # 로어북 메타데이터 (필수)
-└── content/lorebook/          # 로어북 내용 파일들 (.md 파일)
-    ├── world_setting.md
-    ├── character_v.md
-    └── important_rules.md
+
+`character.json`에서 `globalLore`로 인덱스를 연결하세요.
+
+```json
+{
+  "globalLore": {"$ref": "lorebook.json"}
+}
 ```
 
-## 📋 lorebook.json 구조
+### 실제로 동작하는 항목 쌍
 
-`lorebook.json`은 로어북의 모든 항목을 정의하는 JSON 파일입니다.
-
-### 기본 파일 구조
+다음 내용을 `lorebook.json`에 저장하고 아래 두 Markdown 파일을 만드세요. `risu` 래퍼는 BotMaker 템플릿과 같습니다. `extentions`를 비롯해 직렬화된 키의 철자를 그대로 유지하세요.
 
 ```json
 {
@@ -23,98 +33,113 @@
   "ver": 1,
   "data": [
     {
-      "key": "키워드1, 키워드2, keyword",
-      "comment": "로어북 제목",
+      "comment": "West library",
+      "key": "library,stacks",
+      "secondkey": "",
       "insertorder": 100,
       "mode": "normal",
       "alwaysActive": false,
       "selective": false,
-      "secondkey": "",
-      "content": {
-        "$ref": "content/lorebook/example.md"
-      },
+      "content": {"$ref": "content/lorebook/library.md"},
       "folder": "",
       "useRegex": false,
-      "extentions": {
-        "risu_case_sensitive": false
-      }
+      "extentions": {"risu_case_sensitive": false}
+    },
+    {
+      "comment": "Silver ward",
+      "key": "silver ward",
+      "secondkey": "touch,key",
+      "insertorder": 120,
+      "mode": "normal",
+      "alwaysActive": false,
+      "selective": true,
+      "content": {"$ref": "content/lorebook/ward.md"},
+      "folder": "",
+      "useRegex": false
     }
   ]
 }
 ```
 
-### 최상위 필드
+**content/lorebook/library.md**
 
-- `type` (string, 필수): 로어북 타입, 항상 `"risu"`로 설정
-- `ver` (number, 필수): 로어북 버전, 현재 `1` 사용
-- `data` (array, 필수): 로어북 항목들의 배열
+```markdown
+The west library closes at dusk. A silver ward seals the archive door.
+```
 
-### 각 로어북 항목 필드
+**content/lorebook/ward.md**
 
-- `key` (string, 필수): 주요 매칭 키워드
-  - 쉼표(`,`)로 구분하여 여러 키워드 지정 가능
-  - 예: `"세계, 세계관, world, setting"`
-  - 대화에 이 키워드가 등장하면 로어북이 활성화됨
+```markdown
+@@role system
+@@priority 130
+The silver ward opens only when {{user}} touches the lock with a brass key.
+```
 
-- `comment` (string, 필수): 로어북 항목의 제목/설명
-  - 관리 및 식별용
-  - 예: `"세계관 설정"`, `"주인공 V"`
+첫 시험에서는 "touch"나 "key" 없이 "library"만 언급하세요. library 항목만 활성화되어야 합니다. 다음으로 "I touch the library door."를 시험하세요. 재귀 스캔이 켜져 있으면 첫 항목이 "silver ward"를 제공하고 사용자 입력이 "touch"를 제공합니다. 격리 옵션은 [재귀](#재귀)를 참고하세요.
 
-- `insertorder` (number, 필수): 삽입 순서
-  - 숫자가 높을수록 프롬프트 뒤쪽에 배치됨
-  - 토큰 한계로 로어북이 잘릴 경우 **앞 순서(낮은 숫자)부터 제외**됨
-  - 권장: 중요한 항목은 100, 덜 중요한 항목은 80-90
+### 필드 설명
 
-- `mode` (string, 필수): 로어북 타입
-  - `"normal"`: 일반 로어북 항목
-  - `"folder"`: 폴더 (다른 항목을 그룹화)
-  - ⚠️ 다른 타입(`multiple`, `constant`, `child`)은 사용하지 않음
+| 필드 | 의미 |
+|---|---|
+| `comment` | 편집기에 표시되고 Lua `getLoreBooks`가 정확히 일치시키는 제목 |
+| `key` | 쉼표로 구분한 대안 목록. 폴더 행에서는 폴더 식별자 |
+| `secondkey` | `selective`가 켜져 있을 때 쓰는 보조 대안 목록 |
+| `selective` | 비어 있지 않은 보조 목록에서도 기본 목록과 함께 일치해야 함 |
+| `alwaysActive` | 일반 키워드 검사를 건너뜀. 다른 조건과 토큰 예산은 여전히 적용될 수 있음 |
+| `insertorder` | 위치 정렬 값이자 초기 예산 우선순위 |
+| `mode` | 일반 항목에는 `normal`, 정리용에는 `folder` |
+| `content` | 텍스트 또는 파일 참조. 새 프로젝트에서는 본문을 Markdown에 저장 |
+| `folder` | 상위 폴더의 정확한 키. 최상위에서는 빈 문자열 |
+| `useRegex` | 검색 키를 슬래시로 감싼 정규식으로 해석 |
+| `extentions` | 확장 메타데이터. 항목을 가져오거나 순서를 바꿀 때 필드 보존 |
+| `id` | 일부 연결된 항목과 지속 활성화 규칙이 사용하는 기존 식별자 |
 
-- `alwaysActive` (boolean, 필수): 항상 활성화 여부
-  - `true`: 키워드 매칭 없이 항상 프롬프트에 삽입
-  - `false`: 키워드가 매칭될 때만 활성화
-  - 예: 중요한 규칙이나 기본 설정에 사용
+TypeScript 모델은 `multiple`, `constant`, `child`도 받습니다. 가져온 데이터는 보존하세요. `child`는 같은 ID를 쓰는 앞선 항목에 의존할 수 있습니다. 폴더 관계는 대신 `folder` 필드를 사용합니다.
 
-- `selective` (boolean, 필수): 2차 키워드 사용 여부
-  - `true`: `key`와 `secondkey` **모두** 매칭되어야 활성화
-  - `false`: `key`만 매칭되면 활성화
+## 매칭
 
-- `secondkey` (string): 2차 매칭 키워드
-  - `selective: true`일 때만 사용
-  - `key`와 `secondkey` 모두 매칭되어야 활성화됨
+### 일반 텍스트
 
-- `content` (object 또는 string, 필수): 로어북 내용
-  - **권장**: `$ref` 객체로 `content/lorebook/` 폴더의 `.md` 파일 참조
-  - 예: `{"$ref": "content/lorebook/world_setting.md"}` → `content/lorebook/world_setting.md` 파일 사용
-  - 짧은 내용은 직접 문자열로 입력 가능: `"이것은 짧은 로어북입니다."`
+스캐너는 `loreSettings.scanDepth` 또는 전역 설정에 따라 최근 메시지를 검색합니다. 쉼표로 구분한 목록마다 대안이 들어갑니다. 선택 항목은 기본 일치 하나와 보조 일치 하나가 필요합니다. 두 일치는 검색 범위 안의 서로 다른 메시지에 있어도 됩니다.
 
-- `folder` (string): 속한 폴더의 key
-  - 해당 로어북이 어느 폴더에 속하는지 지정
-  - 폴더의 `key` 값과 일치해야 함
-  - 예: `"\uf000folder:world_info"`
+| 기본 | 보조 | 일치하는 텍스트 | 결과 |
+|---|---|---|---|
+| `gate,door` | `brass,key` | "I try the gate with a key." | 두 목록 모두 일치 |
+| `gate,door` | `brass,key` | "I try the door." | 보조 일치 없음 |
+| `gate,door` | 비어 있음 | "A gate opens." | 기본 목록만 검사 |
 
-- `useRegex` (boolean): 정규식 사용 여부
-  - `true`: `key`를 정규식으로 해석
-  - `false`: 일반 문자열로 매칭
+현재 일반 텍스트 스캐너는 텍스트와 키를 소문자로 바꿉니다. 부분 일치에서는 부분 문자열을 확인하기 전에 일반 공백을 제거합니다. `art`처럼 짧은 키가 `cart`에 일치할 수 있습니다. 전체 단어 일치는 공백으로 나누므로 구두점이나 단어 사이 공백이 없는 언어는 추가 시험이 필요합니다. 빈 대안과 끝의 쉼표는 피하세요.
 
-- `extentions` (object): 확장 옵션
-  - `risu_case_sensitive` (boolean): 대소문자 구분 여부
-    - `true`: 대소문자를 구분하여 매칭
-    - `false`: 대소문자 무시
+`alwaysActive`가 false이고 `key`가 비어 있으면 스캐너는 데코레이터를 평가하기 전에 해당 항목을 건너뜁니다.
 
-## 📂 폴더(Folder) 사용법
+### 정규식 키
 
-### 폴더와 일반 항목의 차이
+로어북 스캐너는 [정규식 스크립트](customscript-guide.md)의 `in` 필드와 달리 `/pattern/flags` 형식을 기대합니다. 항목의 예시 조각입니다.
 
-- **폴더**: 다른 로어북 항목을 그룹화하는 컨테이너
-- **일반 항목**: 실제 내용을 담고 있는 로어북
+```json
+{
+  "key": "/\\b(?:gate|door)\\b/i",
+  "secondkey": "/\\bkey\\b/i",
+  "selective": true,
+  "useRegex": true
+}
+```
 
-### 폴더 정의 방법
+- 대소문자를 무시하려면 `i`를 쓰세요. 일반 매칭은 양쪽을 소문자로 바꾸므로 대소문자가 중요하면 `i` 없이 정규식을 사용하세요.
+- JSON에서는 역슬래시를 두 번 씁니다. 디코딩 후 정규식 엔진은 역슬래시 하나를 받습니다.
+- 두 키 목록 모두 같은 정규식 설정을 사용합니다. 각 패턴이 파싱되어야 합니다. 잘못된 키는 검색을 실패시킬 수 있습니다.
+- 스캐너는 컴파일 전에 쉼표로 나눕니다. `{1,3}` 같은 수량자까지 포함해 패턴 안의 쉼표는 피하세요. 하나의 패턴 안에서 `|`로 대안을 만드는 편이 좋습니다.
+
+## 폴더
+
+폴더는 편집기에서 항목을 묶습니다. `key`가 폴더를 하위 항목과 연결합니다. Markdown 하위 디렉터리만으로는 로어북 폴더가 만들어지지 않습니다.
+
+### 상위 항목
 
 ```json
 {
   "key": "\uf000folder:world_info",
-  "comment": "🌍 세계관 폴더",
+  "comment": "🌍 Worldbuilding Folder",
   "insertorder": 100,
   "mode": "folder",
   "alwaysActive": false,
@@ -129,173 +154,117 @@
 }
 ```
 
-폴더 key 네이밍 규칙 (권장):
-- `"\uf000folder:폴더이름(혹은 uuid)"` 형식 사용
-- 예: `"\uf000folder:characters"`, `"\uf000folder:world_info"`, `"\uf000folder:de69f788-cd22-4561-aa0d-8579030a5f1d"`
+### 하위 항목
 
-### 폴더에 항목 넣기
-
-일반 항목의 `folder` 필드에 폴더의 `key` 값을 입력:
+이 객체를 같은 `data` 배열에 넣고 `content/lorebook/archivist.md`를 만드세요.
 
 ```json
 {
-  "key": "V, 브이, 주인공",
-  "comment": "주인공 V",
-  "insertorder": 100,
+  "comment": "Archivist",
+  "key": "archivist,curator",
+  "secondkey": "",
+  "insertorder": 90,
   "mode": "normal",
   "alwaysActive": false,
   "selective": false,
-  "secondkey": "",
-  "folder": "\uf000folder:characters",
-  "content": {
-    "$ref": "content/lorebook/character_v.md"
-  },
-  "useRegex": false,
-  "extentions": {
-    "risu_case_sensitive": false
-  }
+  "folder": "\uf000folder:world_info",
+  "content": {"$ref": "content/lorebook/archivist.md"}
 }
 ```
 
-## 💡 content 폴더 사용법
+고유하고 안정적인 폴더 키를 사용하세요. 표시되는 `comment`는 자유롭게 바꿀 수 있습니다. 키를 바꾸면 각 하위 항목의 `folder`도 갱신하세요. 중첩 폴더도 상위 폴더를 가질 수 있습니다. 순환 참조를 피하고 상위 항목을 삭제하기 전에 하위 트리를 확인하세요.
 
-### 권장 사항
+## 재귀
 
-로어북의 content 내용은 **`content/` 폴더에 `.md` 파일을 만들어 관리하는 것을 강력히 권장**합니다.
+활성화된 항목은 그 내용을 이후 스캔에 기여할 수 있습니다. 캐릭터 수준의 `recursiveScanning`은 현재 스캐너에서 기본값이 true입니다. 이 때문에 간접 일치가 예상치 못한 활성화처럼 보일 수 있습니다.
 
-### 사용 방법
-
-1. **파일 생성**: `content/lorebook/world_setting.md` 파일 생성
-2. **내용 작성**: 마크다운 형식으로 로어북 내용 작성
-3. **JSON에서 참조**: `"content": {"$ref": "content/lorebook/world_setting.md"}`
-
-### 폴더 구조 활용
-
-`content/lorebook/` 폴더에서 서브폴더를 사용할 수 있습니다:
-
-```
-content/lorebook/
-├── world/setting.md       # content/lorebook/world/setting.md
-├── world/locations/city.md # content/lorebook/world/locations/city.md
-└── characters/hero.md     # content/lorebook/characters/hero.md
+```text
+message "touch the library door"
+  -> library.md contains "silver ward"
+     -> ward.md sees both "silver ward" and "touch"
 ```
 
-**참조 형식**: `{"$ref": "content/lorebook/폴더명/파일명"}`
+- library 항목에 `@@unrecursive`를 넣으면 그 내용이 이후 검색에 들어가지 않습니다.
+- ward 항목에 `@@no_recursive_search`를 넣으면 그 항목은 채팅 텍스트만 검색합니다.
+- 캐릭터 기본값이 꺼져 있어도 항목에 `@@recursive`를 넣으면 그 텍스트를 이후 검색에 제공합니다.
 
-### 예시
+항목 사이의 연결에는 짧고 구체적인 키를 쓰세요. 여러 항목에 반복되는 고유 명사는 서로 무관한 사실을 컨텍스트로 끌어올 수 있습니다. 직접 활성화와 간접 활성화를 따로 시험하세요.
 
-**lorebook.json**:
-```json
-{
-  "type": "risu",
-  "ver": 1,
-  "data": [
-    {
-      "key": "세계, 세계관",
-      "comment": "세계관 설정",
-      "insertorder": 100,
-      "mode": "normal",
-      "alwaysActive": false,
-      "selective": false,
-      "secondkey": "",
-      "content": {
-        "$ref": "content/lorebook/world_setting.md"
-      },
-      "folder": "",
-      "useRegex": false,
-      "extentions": {
-        "risu_case_sensitive": false
-      }
-    }
-  ]
-}
-```
+## 토큰 예산
 
-**content/lorebook/world_setting.md**:
-```markdown
-# 세계관 설정
+1. 항목이 활성화 검사를 통과합니다. 엔진은 토큰 계산을 위해 [CBS](curly-braced-syntax(cbs)-guide.md)를 평가하며, 변수 쓰기는 활성화하지 않습니다.
+2. 후보를 우선순위 내림차순으로 정렬합니다. 처음에는 우선순위가 `insertorder`와 같습니다. `@@priority N`으로 위치와 무관하게 빠듯한 예산에서 살아남을 항목을 바꿀 수 있습니다.
+3. 각 항목은 남은 예산에 들어갈 때 유지됩니다. 너무 큰 항목은 건너뛰어도 뒤의 짧은 항목은 여전히 들어갈 수 있습니다.
+4. 선택된 항목은 배치 전에 순서 내림차순으로 정렬됩니다. 위치와 깊이 데코레이터, 프롬프트 템플릿이 항목이 나타나는 위치에 영향을 줍니다.
 
-이 세계는 사이버펑크 세계관입니다.
-2077년, 거대 기업이 지배하는 미래 도시...
-```
+100 토큰 예산의 예입니다.
 
-## 🔧 CBS (Curly Braced Syntaxes) 사용
+| 항목 | 우선순위 | 비용 | 결과 |
+|---|---:|---:|---|
+| 문 규칙 | 130 | 60 | 포함, 40 남음 |
+| 기록 보관소 역사 | 100 | 55 | 건너뜀 |
+| 기록 보관인 이름 | 90 | 20 | 포함, 20 남음 |
 
-로어북 `content`에서 CBS 템플릿 문법 `{{}}` 를 사용할 수 있습니다.
+비용은 설명을 위한 값입니다. 활성 토크나이저로 확장된 텍스트를 측정하세요. 항상 활성화된 규칙도 토큰을 소비합니다. 핵심 사실은 짧게 유지하고 역사적 세부 정보는 별도 항목에 넣으세요.
 
-### 주요 CBS 사용 예시
+## 데코레이터
+
+지시문을 Markdown 본문 시작 부분에서 각각 한 줄에 배치하세요. 그 아래에 본문을 이어서 씁니다. 항목에 필요한 지시문만 사용하세요.
 
 ```markdown
-# 캐릭터 상태
-
-- 이름: {{getvar::char_name}}
-- 레벨: {{getvar::char_level}}
-- HP: {{calc::{{getvar::base_hp}}+{{getvar::bonus_hp}}}}
-- 현재 기분: {{random::좋음::보통::나쁨}}
-
-{{#when {{? {{getvar::char_level}}>10}}}}
-## 숙련된 전사
-당신은 수많은 전투를 겪은 베테랑입니다.
-{{/when}}
-```
-
-### 자세한 CBS 문법
-
-CBS의 전체 함수 목록과 상세 사용법은 [`curly-braced-syntax(cbs)-guide.md`](curly-braced-syntax\(cbs\)-guide.md)를 참고하세요.
-
-## 🏷️ 데코레이터(Decoration) 문법
-
-데코레이터는 로어북 항목의 동작을 세밀하게 제어할 수 있는 고급 옵션입니다. content 파일의 맨 위에 `@@`로 시작하는 한 줄을 추가하면 해당 효과가 적용됩니다.
-
-### 주요 데코레이터 목록 및 설명
-
-- `@@depth N` : 해당 로어북을 N번째 깊이에 삽입 (중요도 조절)
-- `@@reverse_depth N` : 뒤에서 N번째 깊이에 삽입 (덜 중요한 항목)
-- `@@activate_only_after N` : N번째 메시지 이후에만 활성화
-- `@@activate_only_every N` : N번째마다 주기적으로 활성화
-- `@@role A` : 해당 로어북을 특정 역할(A)로 삽입 (`user`, `assistant`, `system`)
-- `@@scan_depth N` : 지정한 깊이만큼 키워드 검색
-- `@@is_greeting N` : N번째 인사말로 간주
-- `@@position A` : 프롬프트 내 위치 지정 (`personality`, `scenario`, `pt_<name>` 등)
-- `@@ignore_on_max_context` : 컨텍스트가 가득 찼을 때 무시
-- `@@additional_keys A,B,C...` : 추가 키워드가 있을 때만 활성화
-- `@@exclude_keys A,B,C...` : 제외 키워드가 있으면 비활성화
-- `@@probability N` : N% 확률로 활성화
-- `@@activate` : 무조건 활성화
-- `@@dont_activate` : 무조건 비활성화
-
-### 사용 예시
-
-```markdown
-@@role user
-@@depth 1
+@@role system
+@@scan_depth 4
 @@activate_only_after 5
-
-이 캐릭터는 플레이어가 직접 조작하는 주인공입니다.
-...
+@@priority 150
+The archivist addresses {{user}} by their title, never by their surname.
 ```
 
-> 여러 데코레이터를 조합하여 사용할 수 있습니다. 한 줄에 하나씩 작성하세요.
-> 자세한 문법과 동작은 RisuAI 메인 프로젝트의 [`src/ts/process/lorebook.svelte.ts`](/src/ts/process/lorebook.svelte.ts)에서 확인할 수 있습니다.
+### 시점과 조건
 
-### 주의사항
-- 데코레이터는 반드시 content 파일의 맨 위에 위치해야 합니다.
-- 잘못된 값이나 오타가 있으면 무시될 수 있습니다.
-- 실제 적용 결과는 프롬프트 구조와 토큰 한계에 따라 달라질 수 있습니다.
+| 지시문 | 동작 |
+|---|---|
+| `@@scan_depth N` | 이 항목의 검색 범위 재정의 |
+| `@@activate_only_after N` | 첫 인사말을 포함해 채팅 길이가 N 이상일 때만 활성화 |
+| `@@activate_only_every N` | N의 배수일 때만 활성화. 양의 정수를 사용 |
+| `@@is_greeting N` | 기본 메시지는 인사말 0, 첫 대체 인사말은 1처럼 일치 |
+| `@@probability N` | 백분율 확률 적용 |
+| `@@activate`, `@@dont_activate` | 활성화 또는 비활성화 강제 |
+| `@@keep_activate_after_match` | 성공한 활성화를 채팅에 기억 |
+| `@@dont_activate_after_match` | 첫 성공 이후 활성화 억제 |
 
-## 📚 참고 자료
+지속 조건은 항목 ID나 콘텐츠 기반 대체 값으로 상태 키를 만듭니다. 기억 동작이 있는 항목을 바꾼 뒤에는 새 채팅으로 시험하세요. 서로 충돌하는 강제 지시문은 함께 쓰지 마세요.
 
-- **CBS 문법**: [`curly-braced-syntax(cbs)-guide.md`](curly-braced-syntax\(cbs\)-guide.md) - CBS 템플릿 사용법
-- **로어북 타입 정의**: [`src/ts/storage/database.svelte.ts`](/src/ts/storage/database.svelte.ts) (Line 1122-1145)
-- **로어북 실행 로직**: [`src/ts/process/index.svelte.ts`](/src/ts/process/index.svelte.ts)
-- **데코레이터 처리**: [`src/ts/process/lorebook.svelte.ts`](/src/ts/process/lorebook.svelte.ts)
+### 검색과 예산
 
-## ⚠️ 주의사항
+| 지시문 | 동작 |
+|---|---|
+| `@@additional_keys` | 필수 검색 그룹 추가 |
+| `@@exclude_keys` | 제외 그룹의 일치를 거부 |
+| `@@exclude_keys_all` | 제외 그룹에 스캐너의 전체 키 모드 사용 |
+| `@@match_full_word`, `@@match_partial_word` | 기본 일반 텍스트 매칭 모드 재정의 |
+| `@@priority N` | 예산 우선순위 재정의 |
+| `@@ignore_on_max_context` | 우선순위를 −1000으로 만들어 늦은 후보로 설정 |
 
-2. **최상위 구조**: `type`, `ver`, `data` 필드는 필수입니다.
-3. **content 참조**: `$ref` 객체 형식(`{"$ref": "경로"}`)을 사용하여 외부 파일 참조를 권장합니다.
-4. **mode 속성**: `normal`과 `folder`만 사용하세요. 다른 타입은 이 프로젝트에서 지원하지 않습니다.
-5. **폴더 key 형식**: `\uf000folder:이름` 형식 권장 (필수 아님)
-6. **insertorder**: 중요한 항목일수록 높은 숫자 사용
-7. **content 파일**: 관리 용이성을 위해 `content/lorebook/` 폴더에 `.md` 파일로 저장 권장
-8. **키워드 선택**: 너무 흔한 단어는 피하고, `selective: true`와 `secondkey` 활용
+활성화가 강제되었거나 `alwaysActive`가 true이면 일반 검색 그룹은 건너뜁니다. 항상 활성화된 항목에 키워드 제외를 붙이고 제외가 이기기를 기대하지 마세요.
+
+### 배치
+
+| 지시문 | 동작 |
+|---|---|
+| `@@role system` | 역할 설정. `user` 또는 `assistant`도 받음 |
+| `@@depth N`, `@@reverse_depth N` | 깊이 또는 역 깊이 배치 선택 |
+| `@@position before_desc` | 그 밖에 `after_desc`, `personality`, `scenario` 및 `pt_`로 시작하는 이름을 인식 |
+| `@@inject_at`, `@@inject_lore` | 프롬프트나 로어 항목에서 주입 대상 지정 |
+| `@@inject_prepend`, `@@inject_replace` | 주입에 대해 앞에 붙이기 또는 교체 작업 선택 |
+
+주입이나 사용자 정의 템플릿을 쓸 때는 최종 프롬프트를 확인하세요. 활성화된 항목과 유효한 대상은 별개의 요구 사항입니다.
+
+## 테스트
+
+1. 항목이 `data`에 있고 `$ref`가 해석되는지 확인하세요. 다른 위치에 같은 기본 이름의 파일이 있으면 오래된 경로가 숨겨질 수 있습니다.
+2. 일치하는 메시지 하나, 일치하지 않는 메시지, 보조 키 실패를 시험하세요.
+3. 최근 기록, 선택한 인사말, 기억된 활성화, 재귀 소스를 확인하세요.
+4. 확장된 항목 크기, 예산 우선순위, 대상 프롬프트 구획을 확인하세요.
+5. 동적으로 바뀌는 내용이라면 [Lua](triggerscript-guide.md#로어)가 쓰는 채팅 로컬 로어와 프로젝트 인덱스를 구분하세요.
+
+저장소 참조: `src/ts/process/lorebook.svelte.ts`가 매칭과 예산을 처리하고, `src/ts/process/lorebookFolders.ts`가 폴더 연결을 처리하며, `src/ts/storage/database.svelte.ts`가 저장 필드를 정의합니다.

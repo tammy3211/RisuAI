@@ -1,795 +1,598 @@
-# Trigger Script Usage Guide
+# Trigger scripts and the Lua API
 
-Trigger scripts are scripts that automatically execute when specific events occur during chat.
+Use triggers to change state, react to a message, or handle an interaction. For a text substitution, start with the [regex guide](customscript-guide.md). For markup and layout, see [HTML and CSS](html-guide.md).
 
----
+[Setup](#setup) · [Events](#events) · [Access](#access) · [Variables](#variables) · [Messages](#messages) · [Character and persona](#character-and-persona) · [Lore](#lore) · [Edit listeners](#edit-listeners) · [Buttons and forms](#buttons-and-forms) · [Async calls](#async-calls) · [Modules](#modules) · [Recipes](#recipes) · [Troubleshooting](#troubleshooting)
 
-## 📋 Trigger Script Versions
+Examples use paths relative to one character folder. Each complete event example can run on its own. Merge the bodies when using two examples for the same global function. A later definition of `onStart` replaces the earlier one.
 
-RisuAI supports three trigger script versions:
+## Setup
 
-| Version | Description | Recommended |
-|---------|-------------|-------------|
-| **v1** | Legacy trigger | ❌ Not recommended |
-| **v2** | Button-style header trigger | ⚠️ Conditionally recommended |
-| **Lua** | Lua scripting | ✅ **Strongly recommended** |
+### Choose a format
 
-### Version Selection
-
-Set the trigger version in **`.metadata/settings.yaml`**:
-
-```yaml
-triggerversion: "lua"  # Choose from v1, v2, lua
-useluabundle: false    # Lua bundle option (enables require)
-```
-
----
-
-## v1 - Legacy Trigger
-
-**Not recommended for use.** No longer recommended due to limited functionality and low flexibility.
-
----
-
-## v2 - Button-style Header Trigger
-
-A method to create triggers using GUI buttons.
-
-### Pros
-- User-friendly GUI interface
-- Can create simple triggers without coding knowledge
-
-### Cons
-- **Difficult to modify in file editor** (complex JSON structure)
-- Limited functionality
-- Not suitable for file-based workflow
-
-### Recommended Use Cases
-- When working only within RisuAI GUI
-- When only simple triggers are needed
-
-**Not recommended for this project**. Lua triggers are much more suitable for file-based character creation.
-
-> **Note**: If you need v2 usage instructions, refer to [src/lib/SideBars/Scripts/TriggerList2.svelte](/src/lib/SideBars/Scripts/TriggerList2.svelte) and [src/ts/process/triggers.ts](/src/ts/process/triggers.ts).
-
----
-
-## Lua - Lua Scripting (Recommended)
-
-**The most powerful and flexible method**. You can implement complex logic with Lua scripts.
-
-### Folder Structure
-
-```
-/save/{character_name}/
-├── scripts/
-│   ├── triggerscript.json      # Trigger metadata
-│   └── triggerscript/
-│       ├── main.lua            # Main script
-│       ├── utils.lua           # (Optional) Utility functions
-│       └── events.lua          # (Optional) Event handlers
-└── .metadata/
-    └── settings.yaml           # triggerversion: "lua" setting
-```
-
-### triggerscript.json Basic Structure
+`character.json` points to a JSON array through its `triggerscript` field.
 
 ```json
-[] // Regular array
+{
+  "triggerscript": {"$ref": "scripts/triggerscript.json"}
+}
 ```
 
-#### Example triggerscript.json
+Check `.metadata/settings.yaml` before changing an existing project. The folder validator uses `triggerversion` to normalize the **first entry** and can save that change to disk.
+
+| Format | Intended workflow | What the validator does |
+|---|---|---|
+| `v1` | Maintain legacy event, condition and effect lists | Removes the first entry if its first effect is `v2Header` or `triggerlua` |
+| `v2` | Arrange visual actions in the editor | Prepends a manual trigger with a `v2Header` effect if missing |
+| `lua` | Edit event functions in source files | Prepends a start entry with an empty `triggerlua` effect if missing |
+
+Changing this setting does not translate existing actions into another language. Back up the array and its source files before switching. A header with empty code cannot discover your main file by itself.
+
+A v1 entry might set a chat variable on input.
+
+```json
+[
+  {
+    "comment": "Mark a new input",
+    "type": "input",
+    "conditions": [],
+    "effect": [{"type": "setvar", "var": "received", "operator": "=", "value": "1"}]
+  }
+]
+```
+
+A v2 array begins with this header. Use the visual editor to add actions and preserve their ordering and indentation when editing the JSON.
+
 ```json
 [
   {
     "comment": "",
+    "type": "manual",
+    "conditions": [],
+    "effect": [{"type": "v2Header", "code": "", "indent": 0}]
+  }
+]
+```
+
+### Start a Lua project
+
+Create the source file before adding its reference. The project should contain these files.
+
+```text
+character.json
+.metadata/settings.yaml
+scripts/triggerscript.json
+scripts/triggerscript/main.lua
+```
+
+In `.metadata/settings.yaml`, start with a single file.
+
+```yaml
+triggerversion: "lua"
+useluabundle: false
+```
+
+In `scripts/triggerscript.json`, use the Lua entry below. A path beginning with `scripts/` starts at the character folder. The equivalent path relative to this JSON file is `./triggerscript/main.lua`.
+
+```json
+[
+  {
+    "comment": "Library events",
     "type": "start",
     "conditions": [],
     "effect": [
       {
         "type": "triggerlua",
-        "code": {
-          "$ref": "scripts/triggerscript/main.lua"
-        }
+        "code": {"$ref": "scripts/triggerscript/main.lua"}
       }
     ],
-    "lowLevelAccess": true
+    "lowLevelAccess": false
   }
 ]
 ```
 
----
-
-## Lua Script Writing
-
-### Basic Template
+In `scripts/triggerscript/main.lua`, initialize a value once and respond to a player action.
 
 ```lua
--- main.lua
-
-local id = triggerId -- Current chat ID
-
--- Executed when user sends a message (before sending)
-function onInput(id)
-    print("User is about to send a message")
-    local lastMsg = getUserLastMessage(id)
-    print("Message content: " .. lastMsg)
-end
-
--- Executed when user sends a message (prompt generation phase)
--- More sensitive and has stronger permissions than onInput
 function onStart(id)
-    print("Chat is starting, processing prompt")
-    -- Can modify chat messages, set variables, etc.
-end
-
--- Executed after AI generates a response
-function onOutput(id)
-    print("AI response generated")
-    local lastMsg = getCharacterLastMessage(id)
-    print("AI said: " .. lastMsg)
-end
-```
-
-### Main Event Functions
-
-| Function | Execution Timing | Permission Level | Purpose |
-|----------|------------------|------------------|---------|
-| `onInput(id)` | When user sends message | Medium | Input validation, preprocessing |
-| `onStart(id)` | During prompt generation | **High** | Chat modification, variable setting |
-| `onOutput(id)` | After AI response generation | Medium | Output postprocessing, event triggering |
-
-> **Important**: `onStart` has **stronger permissions** than `onInput`. If `onInput` doesn't work, try using `onStart`.
-
----
-
-## Global Functions
-
-RisuAI provides many global functions defined in `risuai-types.lua`. Here we introduce only frequently used functions.
-
-### Logging and Alerts
-
-```lua
--- Log output to console (using Lua's built-in print)
-print("Hello, world!")
-
--- Display alert to user
-alertNormal(id, "An event has occurred!")
-
--- Display error message
-alertError(id, "An error occurred")
-
--- Get user input
-local input = alertInput(id, "Please enter your name:"):await()
-print("User entered: " .. input)
-
--- Display options (return value: selected index, starts from 1)
-local choice = alertSelect(id, {"Option 1", "Option 2", "Option 3"}):await()
-if choice == 1 then
-    print("User selected option 1")
-end
-
--- Confirmation dialog
-local confirmed = alertConfirm(id, "Are you sure you want to proceed?"):await()
-if confirmed then
-    print("User confirmed")
-end
-```
-
-### Variable Management
-
-```lua
--- Chat variable (valid only for current chat)
-setChatVar(id, "player_hp", "100")
-local hp = getChatVar(id, "player_hp")
-
--- Global variable (shared across all chats, read-only)
-local globalValue = getGlobalVar(id, "some_key")
-
--- State storage (can store complex data)
-setState(id, "inventory", {sword = true, potion = 3})
-local inventory = getState(id, "inventory")
-print("Potions: " .. inventory.potion)
-```
-
-### Chat Message Manipulation
-
-```lua
--- Get chat length (starts from 1!)
-local length = getChatLength(id)
-print("Total messages: " .. length)
-
--- Get specific message (index starts from 0!)
-local msg = getChat(id, 0)  -- First message
-print("Role: " .. msg.role)
-print("Content: " .. msg.data)
-
--- Modify message content
-setChat(id, 0, "New message content")
-
--- Change message role
-setChatRole(id, 0, "user")  -- or "char"
-
--- Add message
-addChat(id, "char", "Hello!")
-
--- Insert message
-insertChat(id, 1, "user", "Hi!")
-
--- Remove message
-removeChat(id, 0)
-
--- Get all chat messages
-local allChats = getFullChat(id)
-for i, msg in ipairs(allChats) do
-    print(i .. ": " .. msg.role .. " - " .. msg.data)
-end
-```
-
-### Character Info
-
-```lua
--- Character name
-local charName = getName(id):await()
-setName(id, "New name"):await()
-
--- Character description
-local desc = getDescription(id):await()
-alertNormal(id, desc)
-
--- First message
-local firstMsg = getCharacterFirstMessage(id):await()
-setCharacterFirstMessage(id, "Hello!"):await()
-
--- Persona info
-local personaName = getPersonaName(id)
-local personaDesc = getPersonaDescription(id)
-
--- Last message
-local userLast = getUserLastMessage(id)
-local charLast = getCharacterLastMessage(id)
-```
-
-### LLM Calls
-
-```lua
--- Simple LLM call (async)
-local response = simpleLLM(id, "What is 1+1?"):await()
-print("AI response: " .. response.result)
-
--- Advanced LLM call (prompt array, async)
-local prompt = {
-    {role = "system", content = "You are a helpful assistant."},
-    {role = "user", content = "Hello!"}
-}
-local result = LLM(id, prompt, false):await()
-print("AI: " .. result[#result].content)
-```
-
-### Lorebook
-
-```lua
--- Search lorebook
-local lores = getLoreBooks(id, "magic")
-for i, lore in ipairs(lores) do
-    print("Lore: " .. lore.content)
-end
-
--- Dynamically add/update lorebook
-upsertLocalLoreBook(id, "Magic System", "This world has fire, water, and wind magic.", {
-    key = {"magic", "spell"}
-})
-```
-
-### Utilities
-
-```lua
--- Wait briefly (milliseconds)
-sleep(id, 1000):await()  -- Wait 1 second
-
--- Calculate token count (async)
-local tokens = getTokens(id, "How many tokens in this sentence?"):await()
-print("Token count: " .. tokens)
-
--- Hash string
-local hashed = hash(id, "my_password"):await()
-
--- Refresh display
-reloadDisplay(id)
-
--- Refresh specific chat message
-reloadChat(id, 0)
-```
-
----
-
-## Advanced Usage
-
-### listenEdit - event listeners
-
-You can intercept and modify data at specific points in the chat flow.
-
-```lua
--- Modify user input
-listenEdit('editInput', function(id, data, meta)
-    -- data is a string or an array
-    if type(data) == "string" then
-        data = data:gsub("badword", "***")
+    if not tonumber(getChatVar(id, "keys")) then
+        setChatVar(id, "keys", "0")
     end
-    return data
+end
+
+function onInput(id)
+    local text = getUserLastMessage(id)
+    if text == "/take-key" then
+        setChatVar(id, "keys", "1")
+    end
+end
+
+function onOutput(id)
+    log({keys = getChatVar(id, "keys")})
+end
+```
+
+In a test chat, send `/take-key` and inspect the log after a reply. The count should stay at 1 on a subsequent turn. This example observes the command. It does not remove the command from the message.
+
+## Events
+
+| Callback | Invocation | Typical use |
+|---|---|---|
+| `onInput(id)` | User input event | Inspect the latest user text, recognize a command |
+| `onStart(id)` | Start of chat processing | Initialize state or prepare context |
+| `onOutput(id)` | Model output event | Record a result or update state |
+| `onButtonClick(id, data)` | A chat element with `risu-btn` is clicked | Dispatch on the attribute value |
+| `onFormSubmit(id, data, meta)` | A chat form with `risu-form` is submitted | Decode the submitted fields from `meta` |
+
+Use an edit listener to return transformed content. Returning a string from `onOutput` does not replace the reply. For callbacks dispatched by the script engine, a return value of `false` sets its stop flag. The calling pipeline determines what that flag can stop.
+
+## Access
+
+The first argument `id` is an access key issued for this invocation. Pass it directly to API calls. It changes across runs, so never use it as a saved chat ID or capture it for a later button press. In a button handler use the key received by that handler.
+
+| Context | Behavior |
+|---|---|
+| Ordinary event | Can use guarded actions such as `setChat`, `stopChat` and `alertNormal` |
+| `editDisplay` | Uses a separate display key. Guarded chat mutations are unavailable. The variable setters accept this key, so keep display listeners free of side effects. |
+| Low-level access | Required for model calls, image generation, network requests, similarity search and loading active lore. Missing permission may return no value. |
+
+The runtime does not assign a higher permission tier to `onStart` than to `onInput`. For interaction callbacks the engine reads the character's effective `lowLevelAccess` setting and module permissions. A flag on a JSON entry alone is insufficient. Grant extra access only to reviewed code that actually needs it.
+
+## Variables
+
+| API | Result or effect |
+|---|---|
+| `getChatVar(id, key)` | Value as text. Falls back to character and template defaults, then the string `"null"`. |
+| `setChatVar(id, key, value)` | Writes a string to the current chat |
+| `setChatVarChanged(id, key, value)` | Returns `true` when the underlying setter reports a change. Otherwise there may be no return value. |
+| `getGlobalVar(id, key)` | Reads a global variable |
+| `getState(id, key)` | Decodes a JSON value from the chat variable named `__` followed by the key |
+| `setState(id, key, value)` | Encodes a Lua value as JSON under that prefixed key |
+| `setStateChanged(id, key, value)` | Encodes a value and delegates to `setChatVarChanged` |
+| `cbs(text)` | Evaluates CBS text. This function takes no access key. |
+
+Lua treats `"null"` and `""` as truthy. For numeric values, convert first and then supply a default. This also preserves a legitimate value of zero.
+
+```lua
+function onStart(id)
+    local hp = tonumber(getChatVar(id, "hp")) or 100
+    setChatVar(id, "hp", tostring(math.max(0, hp)))
+end
+```
+
+### Structured state and JSON
+
+`json.encode` converts a table to text. `json.decode` converts JSON text to a Lua value. Pass the table itself to `setState` to avoid encoding twice. Write it back after changing a nested value.
+
+```lua
+function onButtonClick(id, data)
+    if data ~= "collect" then return end
+    local bag = getState(id, "bag")
+    if type(bag) ~= "table" then bag = {} end
+    bag.potions = (tonumber(bag.potions) or 0) + 1
+    setState(id, "bag", bag)
+    log(bag)
+end
+```
+
+Use `pcall` when decoding text supplied by a model or user. Check the decoded type before indexing it.
+
+```lua
+local function readObject(text)
+    local ok, value = pcall(json.decode, text)
+    if ok and type(value) == "table" then return value end
+    return {}
+end
+```
+
+## Messages
+
+The message count can be zero. Direct chat API indexes start at zero. Lua tables returned by the list wrappers use the usual one-based sequence indexes. The opening greeting can be separate from the chat message array.
+
+| Read API | Result |
+|---|---|
+| `getChatLength(id)` | Number of stored messages |
+| `getChat(id, index)` | Decoded message with `role`, `data`, `time` and optional `chatId`. An invalid index decodes JSON null. |
+| `getChatData(id, index)`, `getChatRole(id, index)` | Text or role, with an empty string for a missing message |
+| `getRecentChats(id, count)` | Last N messages, oldest first within the slice |
+| `getFullChat(id)` | Decoded message list |
+| `getUserLastMessage(id)` | Most recent user text, or an empty string |
+| `getCharacterLastMessage(id)` | Most recent character text, falling back to the selected greeting |
+
+The `getChatMain`, `getRecentChatsMain` and `getFullChatMain` bridge functions return serialized JSON. Use the Lua wrappers above for tables.
+
+```lua
+function onOutput(id)
+    local count = getChatLength(id)
+    if count == 0 then return end
+    for i, message in ipairs(getRecentChats(id, 3)) do
+        print(i, message.role, message.data)
+    end
+    print("Last stored index", count - 1)
+end
+```
+
+| Write API | Effect |
+|---|---|
+| `setChat(id, index, text)` | Replaces text on an existing message |
+| `setChatRole(id, index, role)` | Changes the role, normally `"user"` or `"char"` |
+| `addChat(id, role, text)` | Appends a message |
+| `insertChat(id, index, role, text)` | Inserts before the given position |
+| `removeChat(id, index)` | Removes the message and shifts later positions |
+| `cutChat(id, start, finish)` | Keeps the slice from start inclusive to finish exclusive |
+| `setFullChat(id, messages)` | Replaces the message list through `setFullChatMain`. Use a disposable test chat first. |
+| `reloadChat(id, index)` | Requests a redraw for one message |
+| `reloadDisplay(id)` | Requests a wider interface refresh |
+
+Example: modify only the latest character message. This changes saved text. Use `editDisplay` instead for a visual transformation.
+
+```lua
+function onOutput(id)
+    local index = getChatLength(id) - 1
+    if index < 0 or getChatRole(id, index) ~= "char" then return end
+    local text = getChatData(id, index)
+    local cleaned = text:gsub("%[draft%]", "")
+    if cleaned ~= text then setChat(id, index, cleaned) end
+end
+```
+
+## Character and persona
+
+| API | Use |
+|---|---|
+| `getName(id)`, `setName(id, name)` | Read or update the selected character's name |
+| `getDescription(id)` | Read the selected character description |
+| `getCharacterFirstMessage(id, index)` | Omit the index or use −1 for the main greeting. Index 0 selects the first alternative. |
+| `setCharacterFirstMessage(id, text)` | Change the main greeting |
+| `getPersonaName(id)`, `getPersonaDescription(id)` | Read the user's persona |
+| `getAuthorsNote(id)` | Read the author's note |
+| `getBackgroundEmbedding(id)`, `setBackgroundEmbedding(id, text)` | Read or update background embedding data |
+
+Character edits can be written back to source files by BotMaker. Keep transient scene information in chat variables. The current `setDescription(id, desc)` implementation checks the type of `data` instead of `desc` and may throw `Invalid data type`. Edit the referenced description file for a persistent change.
+
+## Lore
+
+`getLoreBooks(id, search)` looks for an exact `comment` match across local chat lore, character lore and module lore. It returns a list and evaluates CBS in matched content. It does not search the activation keywords.
+
+```lua
+function onStart(id)
+    for _, entry in ipairs(getLoreBooks(id, "Restricted stacks")) do
+        print(entry.content)
+    end
+end
+```
+
+`upsertLocalLoreBook` replaces entries with the same comment in the current chat and appends the new entry. Provide an options table even if empty. The options use camel case, while stored lore uses `insertorder`, `secondkey` and `useRegex`.
+
+```lua
+function onButtonClick(id, data)
+    if data ~= "unlock" then return end
+    upsertLocalLoreBook(id, "Restricted stacks", "The west door is unlocked.", {
+        key = "library, stacks",
+        secondKey = "west door, key",
+        insertOrder = 120,
+        regex = false,
+        alwaysActive = false
+    })
+end
+```
+
+`key` and `secondKey` are comma-separated strings. A nonempty second key enables selective matching. This example updates local lore only. For shared world information edit [lorebook.json and its source files](lorebook-guide.md).
+
+`loadLoreBooks(id)` runs active lore selection and returns decoded `data` and `role` records subject to the context budget. It needs low-level access and already awaits `loadLoreBooksMain` internally. Call it in an async callback.
+
+## Edit listeners
+
+Register listeners at file scope. Registering another listener each turn can repeat the transformation. Callbacks receive `(id, data, meta)`. Each listener passes its return value to the next, so every branch must return a value of the expected shape.
+
+| Event | Input and return | Example |
+|---|---|---|
+| `editInput` | String | Normalize a command |
+| `editOutput` | String | Remove a model artifact |
+| `editDisplay` | String | Render an HTML badge |
+| `editRequest` | Array of messages | Adjust the outgoing prompt |
+
+The names are case-sensitive. Regex rules use lowercase modes such as `editdisplay`. The Lua display listener must return a string. If it returns another type the engine logs an error and keeps the prior text. A display callback may receive the message index in `meta.index`. Other callers can omit it.
+
+```lua
+listenEdit("editInput", function(id, text, meta)
+    local normalized = text:gsub("^/look%s*$", "Look around the room.")
+    return normalized
 end)
 
--- Modify AI output
-listenEdit('editOutput', function(id, data, meta)
-    -- Add emoji to AI response
-    return data .. " 😊"
+listenEdit("editOutput", function(id, text, meta)
+    local cleaned = text:gsub("^Assistant:%s*", "")
+    return cleaned
 end)
 
--- Modify prompt request (before sending to LLM)
-listenEdit('editRequest', function(id, data, meta)
-    -- data is an array of OpenAI format messages
-    for i, msg in ipairs(data) do
-        -- Modify system message, etc.
-        if msg.role == "system" then
-            msg.content = msg.content .. "\nAdditional instructions"
+listenEdit("editDisplay", function(id, text, meta)
+    local hp = tonumber(getChatVar(id, "hp")) or 0
+    local rendered = text:gsub("%[hp%]", "<strong>HP " .. hp .. "</strong>")
+    return rendered
+end)
+
+listenEdit("editRequest", function(id, messages, meta)
+    for _, msg in ipairs(messages) do
+        if msg.role == "system" and type(msg.content) == "string" then
+            msg.content = msg.content .. "\nDescribe only what is visible."
+            break
         end
     end
-    return data
-end)
-
--- Modify display (during rendering)
-listenEdit('editDisplay', function(id, data, meta)
-    -- Add HTML tags, etc.
-    data = "<strong>" .. data .. "</strong>"
-    return data
+    return messages
 end)
 ```
 
-### Async Functions
+The request example preserves the original message tables, including metadata it does not inspect. For an unmodified request, return `messages`. Returning a string instead can break later request processing.
 
-Some functions require using `:await()`:
+## Buttons and forms
 
-```lua
--- Image generation (async)
-local img = generateImage(id, "beautiful landscape", ""):await()
-print("Generated image: " .. img)
+### Choose the dispatch path
 
--- LLM call (async)
-local response = simpleLLM(id, "Hello!"):await()
-print("Response: " .. response.result)
+| Markup | Destination |
+|---|---|
+| `{{button::Open::openDoor}}` | CBS generates a button with `risu-trigger="openDoor"` |
+| `<button risu-trigger="openDoor">Open</button>` | Manual trigger named `openDoor` |
+| `<button risu-btn="openDoor">Open</button>` | Lua `onButtonClick(id, "openDoor")` |
+| `<form risu-form="route">` | Lua `onFormSubmit(id, "route", meta)` |
 
--- Token count (async)
-local tokens = getTokens(id, "text"):await()
+Use one click attribute per element. When both are present, a nonempty `risu-trigger` takes precedence. A manual trigger and a Lua button have different dispatch paths. The chat component finds the closest clickable ancestor, so a span inside the button can receive the click.
 
--- Get character image (async)
-local charImg = getCharacterImageMain(id):await()
-local personaImg = getPersonaImageMain(id):await()
+### Add a choice to a message
 
--- Load lorebooks (async)
-local lores = loadLoreBooks(id):await()
+Put this HTML in a greeting or an `editdisplay` replacement. Give the buttons stable keys so their translated labels can change independently.
 
--- Hash (async)
-local hashed = hash(id, "text"):await()
-```
-
-**Also** use the `async()` wrapper together:
-
-```lua
-local myAsyncFunction = async(function(id)
-    local img = generateImage(id, "sunset", ""):await()
-    alertNormal(id, "Image generation complete!")
-    return img
-end)
-
--- Call
-myAsyncFunction(id):await()
-```
-
-**:await()**-required functions:
-- `generateImage()`, `getCharacterImageMain()`, `getPersonaImageMain()`
-- `LLMMain()`, `simpleLLM()`, `LLM()`, `axLLM()`, `axLLMMain()`
-- `getTokens()`
-- `hash()`
-- `loadLoreBooksMain()`, `loadLoreBooks()`
-- `sleep()` (Promise-returning but can call :await())
-- `alertInput()`, `alertSelect()`, `alertConfirm()` (Promise-returning but can call :await())
-
----
-
-## Button Triggers
-
-You can execute Lua functions through HTML buttons.
-
-### Basic Usage
-
-Adding the `risu-trigger` attribute to an HTML element will execute the corresponding function when clicked.
-
-**HTML**:
 ```html
-<button risu-trigger="onButton">Click here</button>
-<div risu-trigger="onDivClick" style="cursor: pointer;">Click this area</div>
-```
-
-**Lua Script**:
-```lua
-function onButton(triggerId)
-    alertNormal(triggerId, "Button was clicked!")
-end
-
-function onDivClick(triggerId)
-    print("Div clicked!")
-    alertNormal(triggerId, "Area clicked!")
-end
-```
-
-### How to Create Buttons
-
-#### 1. Create with customscript
-
-**scripts/customscript.json**:
-```json
-{
-  "type": "regex",
-  "data": [
-    {
-      "comment": "Status Display UI",
-      "in": "",
-      "out": {"$ref": "./customscript/status_ui.md"},
-      "type": "editdisplay",
-      "flag": "<move_top>"
-    }
-  ]
-}
-```
-
-**scripts/customscript/status_ui.md**:
-```html
-<div style="padding: 10px; background: #f0f0f0; border-radius: 5px;">
-  <h3>Player Status</h3>
-  <p>HP: {{getvar::hp}}/100</p>
-  <button risu-trigger="healButton" style="padding: 5px 10px;">Heal</button>
-  <button risu-trigger="attackButton" style="padding: 5px 10px;">Attack</button>
+<div class="routes">
+  <button type="button" risu-btn="west">Visit the stacks</button>
+  <button type="button" risu-btn="east">Visit the atrium</button>
 </div>
 ```
 
-**scripts/triggerscript/main.lua**:
 ```lua
-function healButton(id)
-    local hp = tonumber(getChatVar(id, "hp")) or 50
-    hp = math.min(hp + 20, 100)
-    setChatVar(id, "hp", tostring(hp))
-    alertNormal(id, "HP +20! Current: " .. hp)
-    reloadDisplay(id)
-end
-
-function attackButton(id)
-    alertNormal(id, "Attack!")
-    addChat(id, "char", "*takes damage*")
+function onButtonClick(id, data)
+    local routes = {west = "Stacks", east = "Atrium"}
+    if not routes[data] then return end
+    setChatVar(id, "location", routes[data])
+    alertNormal(id, "Location: " .. routes[data])
 end
 ```
 
-#### 2. Dynamic Creation with listenEdit
+To render the same control dynamically, replace a marker in a display listener. A plain string search avoids treating punctuation as a Lua pattern.
 
 ```lua
-listenEdit('editDisplay', function(id, data, meta)
-    -- Add button to chat content
-    if data:find("\\[Status\\]") then
-        local hp = getChatVar(id, "hp") or "100"
-        local statusUI = [[<div style="padding: 10px; background: #e0e0e0; margin: 10px 0;">
-            <p>HP: ]] .. hp .. [[/100</p>
-            <button risu-trigger="usePotion">Use Potion</button>
-        </div>]]
-        
-        data = data:gsub("\\[Status\\]", statusUI)
-    end
-    return data
+listenEdit("editDisplay", function(id, text)
+    if not text:find("[door]", 1, true) then return text end
+    local result = text:gsub("%[door%]", '<button risu-btn="west">West</button>')
+    return result
 end)
-
-function usePotion(id)
-    alertNormal(id, "Used potion!")
-    -- HP recovery logic
-end
 ```
 
-#### 3. Using CBS Button Syntax
+### Submit a form
 
-```
-{{button::Click::myTriggerFunction}}
-```
-
-This renders as:
 ```html
-<button class="button-default" risu-trigger="myTriggerFunction">Click</button>
+<form risu-form="route">
+  <select name="direction">
+    <option value="west">West</option>
+    <option value="east">East</option>
+  </select>
+  <button type="submit">Travel</button>
+</form>
 ```
 
-**Usage Example**:
 ```lua
-function onStart(id)
-    local buttonHTML = "{{button::Open Inventory::openInventory}}"
-    setChatVar(id, "ui_buttons", buttonHTML)
-end
-
-function openInventory(id)
-    local inventory = getState(id, "inventory") or {}
-    local items = ""
-    for item, count in pairs(inventory) do
-        items = items .. item .. ": " .. count .. "\\n"
+function onFormSubmit(id, event, meta)
+    if event ~= "route" then return end
+    local fields = json.decode(meta).data
+    local direction = fields.direction
+    if direction == "west" or direction == "east" then
+        setChatVar(id, "direction", direction)
     end
-    alertNormal(id, "Inventory:\\n" .. items)
 end
 ```
 
-### Advanced Example: Dialog Choices
+The second argument is the form key. The third is a JSON string containing `data`. Controls need a `name` to appear in submitted data. Repeated names produce arrays. Check submitted values before writing state.
+
+## Async calls
+
+The callback must be able to yield. Wrap a global event in `async(function(...) ... end)`, then distinguish raw promises from wrappers that already await a promise.
+
+### Logging and dialogs
+
+`print(...)` is useful for strings and numbers. `log(value)` JSON-encodes a value for the console. Avoid logging complete chats or private settings. `alertNormal(id, text)` and `alertError(id, text)` show messages.
 
 ```lua
-listenEdit('editOutput', function(id, data, meta)
-    -- Add choices to AI response
-    if data:find("question") then
-        data = data .. [[<br><br>
-        <div style="margin-top: 10px;">
-            <button risu-trigger="choice1" style="margin: 5px;">Choice 1</button>
-            <button risu-trigger="choice2" style="margin: 5px;">Choice 2</button>
-            <button risu-trigger="choice3" style="margin: 5px;">Choice 3</button>
-        </div>]]
+onButtonClick = async(function(id, data)
+    if data ~= "rename" then return end
+    local name = alertInput(id, "Choose a nickname", "Guest"):await()
+    if type(name) ~= "string" or name == "" then return end
+    if alertConfirm(id, "Use " .. name .. "?"):await() then
+        setChatVar(id, "nickname", name)
     end
-    return data
 end)
-
-function choice1(id)
-    addChat(id, "user", "I chose choice 1")
-end
-
-function choice2(id)
-    addChat(id, "user", "I chose choice 2")
-end
-
-function choice3(id)
-    addChat(id, "user", "I chose choice 3")
-end
 ```
 
-### Notes
+- `alertSelect(id, choices)` accepts a sequence of labels. Check the returned choice and cancellation behavior before indexing a Lua table.
+- `sleep(id, milliseconds):await()` waits in an async function. Avoid delays in render listeners.
+- `getTokens(id, text):await()` gives a token count. `hash(id, text):await()` returns a content hash.
+- `getChatVar`, `setChatVar`, `getState`, `setState` and ordinary message accessors are synchronous.
 
-- The `risu-trigger` attribute can be used on any HTML element such as `<button>`, `<div>`, `<span>`, etc.
-- Function names must be defined in global scope
-- `triggerId` is automatically passed as the first parameter
-- When a button is clicked, the script runs in `onButtonClick` mode
+### Model calls
 
----
-
-## JSON Library
-
-JSON library is installed globally:
+Use a deliberate action for an additional model request. A request inside a display listener could run repeatedly as the UI redraws. These calls require low-level access and an available provider.
 
 ```lua
--- JSON encoding
-local data = {name = "Alice", age = 30}
-local jsonStr = json.encode(data)
-log(jsonStr)  -- {"name":"Alice","age":30}
-
--- JSON decoding
-local jsonStr = '{"hp":100,"mp":50}'
-local data = json.decode(jsonStr)
-log("HP: " .. data.hp)
+onButtonClick = async(function(id, data)
+    if data ~= "hint" then return end
+    local answer = simpleLLM(id, "Give one hint about a locked library."):await()
+    if answer and answer.success then
+        alertNormal(id, answer.result)
+    else
+        alertError(id, "Could not generate a hint.")
+    end
+end)
 ```
 
----
+`LLM(id, messages, useMultimodal, options)` accepts role/content records. The wrapper converts the input to JSON, awaits `LLMMain`, and decodes its response. Read `success` and `result` directly. The response is not an array of messages.
 
-## Lua Bundle Option (Using require)
+```lua
+onButtonClick = async(function(id, data)
+    if data ~= "summary" then return end
+    local messages = {
+        {role = "system", content = "Summarize in one sentence."},
+        {role = "user", content = getCharacterLastMessage(id)}
+    }
+    local reply = LLM(id, messages, false)
+    if reply and reply.success and type(reply.result) == "string" then
+        setChatVar(id, "summary", reply.result)
+    else
+        alertError(id, "No summary was saved.")
+    end
+end)
+```
 
-Setting `useluabundle: true` enables using `require` syntax.
+### Which functions need an explicit await?
 
-**`.metadata/settings.yaml`**:
+| Direct call | Handling |
+|---|---|
+| `simpleLLM(id, prompt)` | Await the returned promise once |
+| `LLM(...)`, `axLLM(...)` | Already await and decode their respective bridge results |
+| `loadLoreBooks(id)` | Already awaits and decodes the active entries |
+| `getCharacterImage(id)`, `getPersonaImage(id)` | Already await their image bridges. Handle an empty result. |
+| `alertInput`, `alertSelect`, `alertConfirm`, `sleep` | Await when the next operation depends on completion |
+| `getTokens`, `hash` | Await for the computed value |
+| `similarity(id, source, strings)` | Low-level async similarity search |
+| `request(id, url)` | Low-level async request. The bridge can return serialized status and data, including rate-limit errors. |
+| `generateImage(id, prompt, negative, options)` | Low-level async image generation. Check for an error string. |
+
+The underlying `LLMMain`, `axLLMMain`, `loadLoreBooksMain`, `getCharacterImageMain` and `getPersonaImageMain` functions are async. Use the wrappers unless you need their raw interface. `Main` alone does not indicate asynchrony, as `getChatMain` is synchronous.
+
+## Modules
+
+Set the following options in `.metadata/settings.yaml` when you want to split a script into files.
+
 ```yaml
 triggerversion: "lua"
 useluabundle: true
+excludeModules:
+  - json
 ```
 
-**Folder structure**:
-```
+The default exclusion is `json`, which the engine provides. A custom list replaces that default. Keep runtime-provided modules on the list. Excluding a file does not install it in the runtime.
+
+```text
 scripts/triggerscript/
 ├── main.lua
-├── utils.lua
-└── events.lua
+├── rules/
+│   └── health.lua
+└── ui.lua
 ```
 
-**main.lua**:
-```lua
-local utils = require("utils")
-local events = require("events")
+**rules/health.lua**
 
-function onStart(id)
-    utils.logInfo("Chat started")
-    events.handleStart(id)
-end
-```
-
-**utils.lua**:
 ```lua
 local M = {}
 
-function M.logInfo(msg)
-    print("[INFO] " .. msg)
+function M.heal(current, amount, limit)
+    return math.min(limit, current + amount)
 end
 
 return M
 ```
 
----
-
-## Notes
-
-### 1. 🔑️ Always use `id` as `triggerId`.
-
-The first parameter of a trigger function is always `triggerId`. This identifies the current chat session.
+**ui.lua**
 
 ```lua
-function onInput(triggerId)
-    print("Current chat ID: " .. triggerId)
+local M = {}
+
+function M.healthText(hp)
+    return "HP: " .. tostring(hp)
+end
+
+return M
+```
+
+**main.lua**
+
+```lua
+local health = require("rules.health")
+local ui = require("ui")
+
+function onButtonClick(id, data)
+    if data ~= "heal" then return end
+    local old = tonumber(getChatVar(id, "hp")) or 0
+    local hp = health.heal(old, 10, 100)
+    setChatVar(id, "hp", tostring(hp))
+    alertNormal(id, ui.healthText(hp))
 end
 ```
 
-### 2. ❌ `stopChat()` and `setDescription()` functions cannot be used
+### Resolution and generated files
 
-`stopChat(id)` and `setDescription(id, "description")` functions **cannot be used** due to bugs.
+1. Use a literal module name such as `require("rules.health")` or `require 'ui'`. The collector scans literal imports, so a computed string may be missed.
+2. Dotted names are resolved under the main script directory first. Bare names are tried relative to the importing file first, then the root. Avoid duplicate module names.
+3. The validator gathers dependencies and builds `.metadata/build/main.lua`. It compares the existing content hash before writing a replacement.
+4. When writing a new bundle, BotMaker records the original source path in `settings.yaml` under `__path` and can point the first Lua effect at the generated bundle.
+5. Edit the original files. If the reference already points at a bundle, check `__path` and the original source before troubleshooting the generated file. Keep source modules and metadata together when moving the project.
 
-### 3. ⚠️ Lua String Matching Patterns (`%`)
+## Recipes
 
-Lua uses pattern matching with `%` instead of regular expressions.
+### HP with a lower bound
 
-```lua
--- Wrong example (error!)
-local str = "100% complete"
-local found = str:find("%")  -- ERROR!
-
--- Correct example
-local found = str:find("%%")  -- Escape %
-```
-
-**Problem**: Even when pattern errors occur, **no error message is displayed** and the code **silently stops**!
-
-**Solution**:
-- Always escape special characters: `( ) . % + - * ? [ ] ^ $`
-- Or use `string.find(str, "text", 1, true)` - Set 4th argument to `true` (literal search)
-- Use `print()` debugging actively to find where code execution stops.
-
-### 4. ⚠️ Index Mismatch
-
-```lua
--- getChatLength is 1-based!
-local length = getChatLength(id)  -- 예: 5
-
--- However, setChat, getChat etc. are 0-based!
-for i = 0, length - 1 do
-    local msg = getChat(id, i)
-    log(msg.data)
-end
-```
-
-### 5. ⚠️ Async Functions
-
-**Functions requiring :await():**
-- `generateImage()` - Image generation
-- `getCharacterImageMain()`, `getPersonaImageMain()` - Get images
-- `simpleLLM()`, `LLM()`, `LLMMain()`, `axLLM()`, `axLLMMain()` - LLM calls
-- `getTokens()` - Token calculation
-- `hash()` - Hash generation
-- `loadLoreBooksMain()`, `loadLoreBooks()` - Load lorebook
-
-**Functions that return Promise but are automatically awaited:**
-- `sleep()` - Wait
-- `alertInput()`, `alertSelect()`, `alertConfirm()` - User input
-
-**Synchronous functions** (`:await()` not required):
-- `getChatVar()`, `setChatVar()`, `getState()`, `setState()` and most functions
-
----
-
-## Practical Examples
-
-### Example 1: HP System
-
-```lua
-function onStart(id)
-    -- Initialize
-    local hp = getState(id, "hp")
-    if hp == nil then
-        setState(id, "hp", 100)
-        alertNormal(id, "HP system initialized: 100/100")
-    end
-    
-    -- Display HP
-    local currentHp = getState(id, "hp")
-    setChatVar(id, "hp_display", "HP: " .. currentHp .. "/100")
-end
-
-function onOutput(id)
-    local lastMsg = getCharacterLastMessage(id)
-    
-    -- When attacked
-    if lastMsg:find("attack") or lastMsg:find("hit") then
-        local hp = getState(id, "hp") or 100
-        hp = hp - 10
-        setState(id, "hp", hp)
-        
-        if hp <= 0 then
-            alertError(id, "HP reached 0!")
-            addChat(id, "char", "*collapses*")
-        else
-            alertNormal(id, "HP -10! Current HP: " .. hp)
-        end
-    end
-end
-```
-
-### Example 2: Emotion Tracking
-
-```lua
-function onOutput(id)
-    local msg = getCharacterLastMessage(id)
-    local emotion = "neutral"
-    
-    -- Emotion analysis
-    if msg:find("happy") or msg:find("joy") or msg:find("😊") then
-        emotion = "joy"
-    elseif msg:find("sad") or msg:find("depressed") or msg:find("😢") then
-        emotion = "sadness"
-    elseif msg:find("angry") or msg:find("annoyed") or msg:find("😠") then
-        emotion = "anger"
-    end
-    
-    setState(id, "current_emotion", emotion)
-    print("Current emotion: " .. emotion)
-end
-```
-
-### Example 3: Dynamic Lorebook Addition
+A user command changes state once per input. Set `hp=100` in the character defaults if desired. Display the current value with `{{getvar::hp}}`.
 
 ```lua
 function onInput(id)
-    local userMsg = getUserLastMessage(id)
-    
-    -- Add to lorebook when user mentions a new location
-    if userMsg:find("castle") then
-        upsertLocalLoreBook(id, "King's Castle", "A massive castle. It has tall towers and thick walls.", {
-            key = {"castle", "king's castle"}
-        })
-        alertNormal(id, "Added 'King's Castle' to lorebook")
+    local text = getUserLastMessage(id)
+    local amount = tonumber(text:match("^/damage (%d+)$"))
+    if not amount then return end
+    local hp = tonumber(getChatVar(id, "hp")) or 100
+    setChatVar(id, "hp", tostring(math.max(0, hp - amount)))
+end
+```
+
+Try `/damage 15`, then `/damage 200`. Starting at 100, the expected values are 85 and 0. A later turn must not reset zero to 100.
+
+### Emotion tracking
+
+```lua
+function onOutput(id)
+    local text = getCharacterLastMessage(id)
+    local mood = text:match("%[mood:([%w_]+)%]")
+    local allowed = {happy = true, neutral = true, sad = true}
+    if mood and allowed[mood] then
+        setChatVar(id, "mood", mood)
     end
 end
 ```
 
-### Example 4: AI Response Modification
+Use `{{emotion::{{getvar::mood}}}}` in a display context that evaluates CBS before assets. Set a default mood and register the same names in `emotionImages`. Storing a variable alone does not switch the portrait.
+
+### Match literal punctuation
 
 ```lua
-listenEdit('editOutput', function(id, data, meta)
-    -- Filter forbidden words from AI response
-    local forbidden = {"badword1", "badword2"}
-    
-    for _, word in ipairs(forbidden) do
-        data = data:gsub(word, "***")
+function onOutput(id)
+    local text = getCharacterLastMessage(id)
+    if text:find("100%", 1, true) then
+        setChatVar(id, "complete", "yes")
     end
-    
-    -- Add specific speech pattern at the end
-    data = data .. " ~nya"
-    
-    return data
-end)
+end
 ```
 
----
+In Lua pattern mode a literal percent sign is `%%`. A dangling `%` causes a malformed pattern error. For literal search use the fourth `find` argument as shown. JavaScript regular expressions from `customscript.json` follow different rules.
 
-## Summary
+## Troubleshooting
 
-| Item | Description |
-|------|-------------|
-| **Recommended Version** | Lua |
-| **Settings File** | `.metadata/settings.yaml` |
-| **Main File** | `scripts/triggerscript/main.lua` |
-| **Main Events** | `onInput`, `onStart`, `onOutput` |
-| **Event Listener** | `listenEdit('editInput/Output/Request/Display', fn)` |
-| **Notes** | `%` escape, index mismatch, async `:await()` |
-| **JSON** | Global `json.encode()`, `json.decode()` |
-| **Bundle Option** | `useluabundle: true` → `require()` usage enabled |
+| Symptom | Check |
+|---|---|
+| Nothing runs | Confirm the active project, `triggerversion`, first effect type and resolved `code` path. Look for Lua errors in the console. |
+| A button calls the wrong action | Inspect the rendered attribute. Use `risu-btn` for the Lua callback and `risu-trigger` for a named manual trigger. |
+| A value changes every redraw | Move state changes from `editDisplay` into an input, output or button handler. |
+| Chat edits silently fail | Pass the current access key. Display callbacks cannot perform ordinary guarded chat writes. |
+| Sending continues after `stopChat(id)` | Check the execution mode and timing. It sets a stop flag and cannot undo a completed request. |
+| Attempt to call a missing `await` | Check whether a Lua wrapper already returned the decoded result. |
+| A module appears stale | Check literal imports, excluded modules, the source path in `__path` and the bundle output. |
+| An external edit disappears | Wait for local edits to finish saving before editing the same file. Reload may replace the character object. Back up the folder, including hidden metadata. |
 
-**Additional Reference**: Check `public/lua/risuai-types.lua` for a complete list of all global functions.
+### Implementation references
+
+In the repository, see `src/ts/process/scriptings.ts` for access checks and the Lua bridge, `src/ts/process/triggers.ts` for event processing, `src/lib/ChatScreens/Chat.svelte` for interactions and `src/ts/BotMaker/SaveFolderValidator.ts` for normalization and bundling. `public/lua/risuai-types.lua` provides editor annotations. The runtime implementation takes precedence when the annotations lag behind.
